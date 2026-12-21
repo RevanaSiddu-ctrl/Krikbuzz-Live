@@ -1,0 +1,31 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+apps/*/.env
+apps/*/.env.local
+
+# Local Databases
+*.db
+*.db-journal
+*.sqlite
+*.sqlite-journal
+apps/api/prisma/*.db
+apps/api/prisma/*.db-journal
+
+# Build Outputs
+dist/
+build/
+.vite/
+coverage/
+*.tsbuildinfo
+
+# Logs & OS files
+logs/
+*.log
+.DS_Store
+Thumbs.db

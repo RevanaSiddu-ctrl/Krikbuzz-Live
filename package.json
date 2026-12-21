@@ -1,0 +1,30 @@
+{
+  "name": "krikbuzz-live",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Krikbuzz Live — Real-time Cricket Match Centre",
+  "scripts": {
+    "dev": "pnpm --parallel --filter @krikbuzz/api --filter @krikbuzz/web dev",
+    "dev:api": "pnpm --filter @krikbuzz/api dev",
+    "dev:web": "pnpm --filter @krikbuzz/web dev",
+    "build": "pnpm -r build",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "pnpm -r lint",
+    "seed:admin": "pnpm --filter @krikbuzz/api seed:admin",
+    "db:migrate": "pnpm --filter @krikbuzz/api db:migrate",
+    "db:generate": "pnpm --filter @krikbuzz/api db:generate"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@prisma/client",
+      "@prisma/engines",
+      "argon2",
+      "esbuild",
+      "prisma"
+    ]
+  }
+}
