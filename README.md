@@ -2,18 +2,25 @@
 
 A production-quality, mobile-first real-time cricket match centre built iteratively across structured engineering milestones.
 
-## Current Status: Milestone 1 (M1) — Authentication & Role-Based Access Control
+## Current Status: Milestone 1 (M1) — Authentication, Google OAuth, Email Verification & RBAC
 
 ### Completed in M1
 - Monorepo architecture (`apps/web`, `apps/api`, `packages/shared`) with shared Zod schemas and TypeScript contracts.
-- Persistent SQLite database via Prisma ORM (`User` model, PostgreSQL-compatible schema).
-- Argon2id password hashing (`argon2`) and timing-safe login verification.
-- JWT authentication (`HS256`, issuer/audience validation, DB-backed active user & role verification).
-- Server-enforced RBAC (`fan` vs `admin`); public signup always provisions `fan` and strips/ignores client-supplied roles.
-- Safe local development admin bootstrap CLI (`pnpm seed:admin`).
-- Security middleware: `helmet`, strict `cors`, `express-rate-limit` on auth endpoints, 16KB JSON payload cap, sanitized error responses.
-- Mobile-first dark broadcast React UI (`LandingPage`, `LoginPage`, `SignupPage`, responsive `Navbar`, and authenticated RBAC verification console).
-- Automated backend & frontend tests (`Vitest`, `Supertest`, `React Testing Library`).
+- Persistent SQLite database via Prisma ORM (`User`, `EmailVerificationToken`, `PasswordResetToken`, PostgreSQL-compatible schema).
+- **Google Authentication (OAuth 2.0 / OIDC):**
+  - Continue with Google for seamless sign-up and sign-in.
+  - Backend ID token verification via `google-auth-library` (signature, issuer, audience, and `email_verified === true` claim).
+  - Duplicate-account prevention & safe email linking with pre-hijacking protection (clears unverified passwords when Google claims an unverified email).
+- **Email & Password Authentication:**
+  - Argon2id password hashing (`argon2`) and timing-safe login verification.
+  - Single-use, expiring (24h) SHA-256-hashed verification links delivered via **Resend**.
+  - Restricted `pre_verification` JWT returned on signup so unverified accounts cannot access protected routes while preserving the challenge response contract.
+  - Rate-limited resend verification flow (`POST /api/auth/resend-verification`).
+  - Privacy-preserving forgot-password & single-use expiring (30m) password-reset flow.
+- Server-enforced RBAC (`fan` vs `admin`) with safe local dev admin bootstrap (`pnpm seed:admin`).
+- Security middleware: `helmet`, strict `cors`, `express-rate-limit`, 16KB JSON payload cap, sanitized error responses.
+- Mobile-first dark broadcast React UI: Landing/Console, Login, Signup, Google Auth, Email Verification Pending, Verification Success, Forgot Password, and Reset Password pages.
+- Automated backend & frontend security tests (`Vitest`, `Supertest`, `React Testing Library`).
 
 ### Roadmap (Upcoming Milestones)
 - **M2:** Live feed & cricket match data model (`demo` match + 3-second looping ball simulator)
@@ -25,56 +32,31 @@ A production-quality, mobile-first real-time cricket match centre built iterativ
 
 ---
 
-## Project Structure
-
-```text
-krikbuzz-live/
-├── apps/
-│   ├── api/                 # Express API, Prisma DB, Argon2id + JWT auth & RBAC
-│   └── web/                 # Mobile-first React + Vite + Tailwind broadcast UI
-├── packages/
-│   └── shared/              # Shared Zod validation schemas & API TypeScript types
-├── docs/
-│   └── ARCHITECTURE.md      # Technical architecture & security design notes
-├── .env.example             # Environment variable template (safe to commit)
-└── package.json             # Workspace scripts
-```
-
----
-
 ## Local Setup
 
-### 1. Prerequisites
-- Node.js 20+
-- pnpm 10+
-
-### 2. Install Dependencies
+### 1. Install Dependencies & Build Shared Contracts
 ```bash
 pnpm install
 pnpm --filter @krikbuzz/shared build
 ```
 
-### 3. Configure Environment Variables
-Copy `.env.example` to `.env` at the repository root and set a strong `JWT_SECRET` (minimum 32 characters):
-```bash
-cp .env.example .env
-```
+### 2. Configure Environment Variables (`.env`)
+Copy `.env.example` to `.env` at the repository root and populate:
+- `JWT_SECRET` — random 32+ character secret
+- `GOOGLE_CLIENT_ID` and `VITE_GOOGLE_CLIENT_ID` — Web OAuth Client ID from Google Cloud Console (`http://localhost:5173` authorized JavaScript origin)
+- `RESEND_API_KEY` — API key from Resend (`https://resend.com/api-keys`)
+- `EMAIL_FROM` — `"Krikbuzz Live <onboarding@resend.dev>"` (or your verified domain sender)
+- `APP_BASE_URL` — `http://localhost:5173`
+- `ADMIN_BOOTSTRAP_EMAIL` / `ADMIN_BOOTSTRAP_PASSWORD` / `ADMIN_BOOTSTRAP_NAME`
 
-Key variables:
-- `PORT=4000`
-- `CORS_ORIGIN=http://localhost:5173`
-- `DATABASE_URL="file:./dev.db"`
-- `JWT_SECRET=<at-least-32-char-random-secret>`
-- `ADMIN_BOOTSTRAP_EMAIL` / `ADMIN_BOOTSTRAP_PASSWORD` / `ADMIN_BOOTSTRAP_NAME` (used only by `pnpm seed:admin`)
-
-### 4. Initialize Database & Bootstrap Local Admin
+### 3. Initialize Database & Bootstrap Local Admin
 ```bash
 pnpm db:generate
-pnpm --filter @krikbuzz/api db:push
+pnpm db:migrate
 pnpm seed:admin
 ```
 
-### 5. Run Development Servers
+### 4. Run Development Servers
 ```bash
 pnpm dev
 ```
@@ -89,10 +71,16 @@ pnpm dev
 | Method | Endpoint | Auth | Description |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/health` | Public | Returns `{ "status": "ok" }` |
-| `POST` | `/api/auth/signup` | Public | Validates `email`, `password`, `name`; creates a `fan` user; returns `{ token, user }` |
-| `POST` | `/api/auth/login` | Public | Verifies credentials; returns `{ token, user }` |
-| `GET` | `/api/auth/me` | Bearer JWT | Returns `{ user }` for the authenticated account |
-| `GET` | `/api/admin/status` | Bearer JWT (`admin`) | Admin-only RBAC verification endpoint (`403` for `fan`, `200` for `admin`) |
+| `GET` | `/api/auth/config` | Public | Returns non-sensitive OAuth/email availability flags |
+| `POST` | `/api/auth/signup` | Public | Validates input, creates unverified `fan`, sends verification email, returns `{ token (pre_verification), user }` |
+| `POST` | `/api/auth/login` | Public | Verifies Argon2id credentials & email verification (`403` if unverified), returns `{ token, user }` |
+| `POST` | `/api/auth/google` | Public | Validates Google ID token on backend, creates/links verified account, returns `{ token, user }` |
+| `POST` | `/api/auth/verify-email` | Public | Atomically redeems single-use verification token & activates account |
+| `POST` | `/api/auth/resend-verification` | Public (rate-limited) | Re-issues verification link with neutral privacy-preserving response |
+| `POST` | `/api/auth/forgot-password` | Public (rate-limited) | Sends 30m password reset link with neutral response |
+| `POST` | `/api/auth/reset-password` | Public | Redeems single-use reset token and updates Argon2id password |
+| `GET` | `/api/auth/me` | Full verified JWT | Returns `{ user }` for the verified account |
+| `GET` | `/api/admin/status` | Full verified JWT (`admin`) | Admin-only RBAC verification endpoint |
 
 ---
 

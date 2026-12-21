@@ -6,24 +6,36 @@ import { UnauthorizedError } from './errors.js';
 const JWT_ISSUER = 'krikbuzz-live-api';
 const JWT_AUDIENCE = 'krikbuzz-live-web';
 
+export type TokenScope = 'full' | 'pre_verification';
+
 export interface AccessTokenPayload {
   sub: string;
   email: string;
   role: UserRole;
+  scope: TokenScope;
   iss?: string;
   aud?: string;
 }
 
-export function signAccessToken(user: PublicUser): string {
+export function signAccessToken(
+  user: PublicUser,
+  scope: TokenScope = 'full',
+): string {
   const payload: AccessTokenPayload = {
     sub: user.id,
     email: user.email,
     role: user.role,
+    scope,
   };
+
+  const expiresIn: SignOptions['expiresIn'] =
+    scope === 'pre_verification'
+      ? '30m'
+      : (config.JWT_EXPIRES_IN as SignOptions['expiresIn']);
 
   return jwt.sign(payload, config.JWT_SECRET, {
     algorithm: 'HS256',
-    expiresIn: config.JWT_EXPIRES_IN as SignOptions['expiresIn'],
+    expiresIn,
     issuer: JWT_ISSUER,
     audience: JWT_AUDIENCE,
   });
@@ -43,7 +55,8 @@ export function verifyAccessToken(token: string): AccessTokenPayload {
       typeof decoded.sub !== 'string' ||
       typeof decoded.email !== 'string' ||
       typeof decoded.role !== 'string' ||
-      !USER_ROLES.includes(decoded.role as UserRole)
+      !USER_ROLES.includes(decoded.role as UserRole) ||
+      (decoded.scope !== 'full' && decoded.scope !== 'pre_verification')
     ) {
       throw new UnauthorizedError('Invalid authentication token');
     }
@@ -52,6 +65,7 @@ export function verifyAccessToken(token: string): AccessTokenPayload {
       sub: decoded.sub,
       email: decoded.email,
       role: decoded.role as UserRole,
+      scope: decoded.scope,
     };
   } catch (err) {
     if (err instanceof UnauthorizedError) {

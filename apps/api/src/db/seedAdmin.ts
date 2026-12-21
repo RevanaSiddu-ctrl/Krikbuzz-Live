@@ -32,7 +32,7 @@ async function main(): Promise<void> {
   });
 
   console.log(
-    `[seed:admin] Admin account ready: ${admin.email} (id=${admin.id}, role=${admin.role})`,
+    `[seed:admin] Admin account ready (emailVerified=true): ${admin.email} (id=${admin.id}, role=${admin.role})`,
   );
 }
 

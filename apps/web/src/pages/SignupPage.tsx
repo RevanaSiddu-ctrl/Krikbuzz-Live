@@ -1,8 +1,9 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AlertCircle, ArrowRight, Loader2, UserPlus } from 'lucide-react';
-import { signupSchema } from '@krikbuzz/shared';
+import { signupFormSchema } from '@krikbuzz/shared';
 import { AuthFormField } from '../components/AuthFormField';
+import { GoogleAuthButton } from '../components/GoogleAuthButton';
 import { useAuth } from '../context/AuthContext';
 import { ApiClientError } from '../lib/api';
 
@@ -13,6 +14,7 @@ export function SignupPage() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -27,7 +29,13 @@ export function SignupPage() {
     e.preventDefault();
     setServerError(null);
 
-    const parsed = signupSchema.safeParse({ name, email, password });
+    const parsed = signupFormSchema.safeParse({
+      name,
+      email,
+      password,
+      confirmPassword,
+    });
+
     if (!parsed.success) {
       const errors: Record<string, string> = {};
       for (const issue of parsed.error.issues) {
@@ -45,7 +53,7 @@ export function SignupPage() {
 
     try {
       await signup(parsed.data);
-      navigate('/', { replace: true });
+      navigate('/verify-pending', { replace: true });
     } catch (err) {
       if (err instanceof ApiClientError) {
         setServerError(err.message);
@@ -76,8 +84,7 @@ export function SignupPage() {
             Join Krikbuzz Live
           </h1>
           <p className="text-sm text-slate-400">
-            Create your fan pass. Public registration always provisions a standard{' '}
-            <code className="text-emerald-300">fan</code> role.
+            Continue instantly with Google or register with email verification.
           </p>
         </div>
 
@@ -91,17 +98,32 @@ export function SignupPage() {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-4">
+        <div className="mt-6">
+          <GoogleAuthButton
+            onSuccessRedirect={() => navigate('/', { replace: true })}
+            onErrorMessage={setServerError}
+          />
+        </div>
+
+        <div className="my-5 flex items-center gap-3">
+          <div className="h-px flex-1 bg-white/10" />
+          <span className="font-mono text-[11px] uppercase tracking-wider text-slate-500">
+            or sign up with email
+          </span>
+          <div className="h-px flex-1 bg-white/10" />
+        </div>
+
+        <form onSubmit={handleSubmit} noValidate className="space-y-4">
           <AuthFormField
             id="name"
-            label="Display name"
+            label="Full name"
             type="text"
             value={name}
             onChange={(val) => {
               setName(val);
               if (fieldErrors.name) setFieldErrors((prev) => ({ ...prev, name: '' }));
             }}
-            placeholder="e.g. Rohit Sharma Fan"
+            placeholder="e.g. Rohit Sharma"
             autoComplete="name"
             error={fieldErrors.name}
             disabled={submitting}
@@ -134,8 +156,24 @@ export function SignupPage() {
             }}
             placeholder="Minimum 8 characters"
             autoComplete="new-password"
-            hint="Hashed with Argon2id before storage. Never stored in plain text."
+            hint="Hashed with Argon2id. We'll email a one-time link to verify ownership."
             error={fieldErrors.password}
+            disabled={submitting}
+          />
+
+          <AuthFormField
+            id="confirmPassword"
+            label="Confirm password"
+            type="password"
+            value={confirmPassword}
+            onChange={(val) => {
+              setConfirmPassword(val);
+              if (fieldErrors.confirmPassword)
+                setFieldErrors((prev) => ({ ...prev, confirmPassword: '' }));
+            }}
+            placeholder="Re-enter your password"
+            autoComplete="new-password"
+            error={fieldErrors.confirmPassword}
             disabled={submitting}
           />
 
@@ -147,7 +185,7 @@ export function SignupPage() {
             {submitting ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />
-                Creating account...
+                Sending verification email...
               </>
             ) : (
               <>

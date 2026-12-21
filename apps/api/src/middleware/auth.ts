@@ -1,6 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import type { UserRole } from '@krikbuzz/shared';
-import { findPublicUserById } from '../modules/auth/auth.repository.js';
+import { findUserByIdWithAuthState } from '../modules/auth/auth.repository.js';
 import { ForbiddenError, UnauthorizedError } from '../utils/errors.js';
 import { verifyAccessToken } from '../utils/jwt.js';
 
@@ -29,13 +29,31 @@ export async function authenticate(
     }
 
     const claims = verifyAccessToken(token);
-    const user = await findPublicUserById(claims.sub);
+    if (claims.scope !== 'full') {
+      throw new ForbiddenError(
+        'Please verify your email address before accessing this resource.',
+        'EMAIL_NOT_VERIFIED',
+      );
+    }
 
+    const user = await findUserByIdWithAuthState(claims.sub);
     if (!user) {
       throw new UnauthorizedError('Account no longer exists');
     }
 
-    req.user = user;
+    if (!user.emailVerified) {
+      throw new ForbiddenError(
+        'Please verify your email address before accessing this resource.',
+        'EMAIL_NOT_VERIFIED',
+      );
+    }
+
+    req.user = {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      role: user.role,
+    };
     next();
   } catch (err) {
     next(err);

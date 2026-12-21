@@ -1,19 +1,21 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertCircle, ArrowRight, Loader2, Shield } from 'lucide-react';
+import { AlertCircle, ArrowRight, Loader2, MailWarning, Shield } from 'lucide-react';
 import { loginSchema } from '@krikbuzz/shared';
 import { AuthFormField } from '../components/AuthFormField';
+import { GoogleAuthButton } from '../components/GoogleAuthButton';
 import { useAuth } from '../context/AuthContext';
 import { ApiClientError } from '../lib/api';
 
 export function LoginPage() {
-  const { user, login } = useAuth();
+  const { user, login, setPendingVerificationEmail } = useAuth();
   const navigate = useNavigate();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState<string | null>(null);
+  const [needsVerification, setNeedsVerification] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -25,6 +27,7 @@ export function LoginPage() {
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setServerError(null);
+    setNeedsVerification(false);
 
     const parsed = loginSchema.safeParse({ email, password });
     if (!parsed.success) {
@@ -48,6 +51,10 @@ export function LoginPage() {
     } catch (err) {
       if (err instanceof ApiClientError) {
         setServerError(err.message);
+        if (err.code === 'EMAIL_NOT_VERIFIED') {
+          setPendingVerificationEmail(parsed.data.email);
+          setNeedsVerification(true);
+        }
       } else {
         setServerError('Unable to sign in right now. Please try again.');
       }
@@ -62,27 +69,60 @@ export function LoginPage() {
         <div className="space-y-2">
           <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-300">
             <Shield className="h-3.5 w-3.5" />
-            Secure JWT Sign-In
+            Verified Broadcast Access
           </div>
           <h1 className="font-display text-2xl font-bold text-white">
             Sign in to Krikbuzz Live
           </h1>
           <p className="text-sm text-slate-400">
-            Access your verified fan or match director session.
+            Use Google or your verified email and password.
           </p>
         </div>
 
         {serverError && (
           <div
             role="alert"
-            className="mt-5 flex items-start gap-2.5 rounded-xl border border-red-500/35 bg-red-500/10 p-3.5 text-sm text-red-200"
+            className="mt-5 space-y-2.5 rounded-xl border border-red-500/35 bg-red-500/10 p-3.5 text-sm text-red-200"
           >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
-            <span>{serverError}</span>
+            <div className="flex items-start gap-2.5">
+              {needsVerification ? (
+                <MailWarning className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+              ) : (
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
+              )}
+              <span>{serverError}</span>
+            </div>
+            {needsVerification && (
+              <Link
+                to="/verify-pending"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500/20 px-3 py-1.5 text-xs font-semibold text-amber-200 ring-1 ring-amber-500/40 transition hover:bg-amber-500/30"
+              >
+                Verify email or resend link
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            )}
           </div>
         )}
 
-        <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-4">
+        <div className="mt-6">
+          <GoogleAuthButton
+            onSuccessRedirect={() => navigate('/', { replace: true })}
+            onErrorMessage={(msg) => {
+              setNeedsVerification(false);
+              setServerError(msg);
+            }}
+          />
+        </div>
+
+        <div className="my-5 flex items-center gap-3">
+          <div className="h-px flex-1 bg-white/10" />
+          <span className="font-mono text-[11px] uppercase tracking-wider text-slate-500">
+            or sign in with email
+          </span>
+          <div className="h-px flex-1 bg-white/10" />
+        </div>
+
+        <form onSubmit={handleSubmit} noValidate className="space-y-4">
           <AuthFormField
             id="email"
             label="Email address"
@@ -98,21 +138,31 @@ export function LoginPage() {
             disabled={submitting}
           />
 
-          <AuthFormField
-            id="password"
-            label="Password"
-            type="password"
-            value={password}
-            onChange={(val) => {
-              setPassword(val);
-              if (fieldErrors.password)
-                setFieldErrors((prev) => ({ ...prev, password: '' }));
-            }}
-            placeholder="Enter your password"
-            autoComplete="current-password"
-            error={fieldErrors.password}
-            disabled={submitting}
-          />
+          <div className="space-y-1">
+            <AuthFormField
+              id="password"
+              label="Password"
+              type="password"
+              value={password}
+              onChange={(val) => {
+                setPassword(val);
+                if (fieldErrors.password)
+                  setFieldErrors((prev) => ({ ...prev, password: '' }));
+              }}
+              placeholder="Enter your password"
+              autoComplete="current-password"
+              error={fieldErrors.password}
+              disabled={submitting}
+            />
+            <div className="flex justify-end">
+              <Link
+                to="/forgot-password"
+                className="text-xs font-medium text-emerald-400 transition hover:text-emerald-300"
+              >
+                Forgot password?
+              </Link>
+            </div>
+          </div>
 
           <button
             type="submit"

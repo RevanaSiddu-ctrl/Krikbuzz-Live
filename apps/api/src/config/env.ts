@@ -19,15 +19,28 @@ for (const envPath of candidateEnvPaths) {
   }
 }
 
+const optionalNonEmpty = z.preprocess(
+  (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
+  z.string().trim().optional(),
+);
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   CORS_ORIGIN: z.string().default('http://localhost:5173'),
+  APP_BASE_URL: z.string().url().default('http://localhost:5173'),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   JWT_SECRET: z
     .string()
     .min(32, 'JWT_SECRET must be at least 32 characters for security'),
   JWT_EXPIRES_IN: z.string().min(1).default('7d'),
+  GOOGLE_CLIENT_ID: optionalNonEmpty,
+  RESEND_API_KEY: optionalNonEmpty,
+  EMAIL_FROM: z
+    .string()
+    .trim()
+    .min(1)
+    .default('Krikbuzz Live <onboarding@resend.dev>'),
 });
 
 export type AppConfig = z.infer<typeof envSchema>;

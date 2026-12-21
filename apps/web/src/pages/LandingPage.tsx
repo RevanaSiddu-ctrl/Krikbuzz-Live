@@ -344,27 +344,27 @@ export function LandingPage() {
             <div className="mt-5 space-y-4">
               <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-4">
                 <div className="flex items-center justify-between">
-                  <span className="font-semibold text-white">Public Fan Registration</span>
+                  <span className="font-semibold text-white">Continue with Google (OIDC)</span>
                   <span className="rounded bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-300">
-                    POST /api/auth/signup
+                    POST /api/auth/google
                   </span>
                 </div>
                 <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
-                  Creates a verified <code className="text-emerald-300">fan</code> account.
-                  Client-supplied privilege fields are ignored server-side.
+                  Verifies Google ID token signature, issuer, audience, and verified email
+                  on the backend with instant account linking.
                 </p>
               </div>
 
               <div className="rounded-xl border border-white/10 bg-pitch-950/80 p-4">
                 <div className="flex items-center justify-between">
-                  <span className="font-semibold text-white">JWT Session Login</span>
+                  <span className="font-semibold text-white">Verified Email &amp; Password</span>
                   <span className="rounded bg-white/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-300">
-                    POST /api/auth/login
+                    POST /api/auth/signup
                   </span>
                 </div>
                 <p className="mt-1.5 text-xs leading-relaxed text-slate-400">
-                  Timing-safe Argon2id verification with zero password or secret exposure in
-                  responses or logs.
+                  Argon2id password hashing, single-use expiring verification links, resend
+                  throttling, and full password reset flow.
                 </p>
               </div>
 

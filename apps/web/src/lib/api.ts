@@ -1,9 +1,13 @@
 import type {
   ApiErrorResponse,
   AuthResponse,
+  ForgotPasswordInput,
   HealthResponse,
   LoginInput,
+  MessageResponse,
   PublicUser,
+  ResendVerificationInput,
+  ResetPasswordInput,
   SignupInput,
 } from '@krikbuzz/shared';
 
@@ -12,6 +16,12 @@ export interface AdminStatusResponse {
   scope: string;
   operator: PublicUser;
   checkedAt: string;
+}
+
+export interface AuthConfigResponse {
+  googleEnabled: boolean;
+  googleClientId: string | null;
+  emailConfigured: boolean;
 }
 
 export class ApiClientError extends Error {
@@ -84,6 +94,10 @@ export const apiClient = {
     return requestJson<HealthResponse>('/api/health');
   },
 
+  getAuthConfig(): Promise<AuthConfigResponse> {
+    return requestJson<AuthConfigResponse>('/api/auth/config');
+  },
+
   signup(input: SignupInput): Promise<AuthResponse> {
     return requestJson<AuthResponse>('/api/auth/signup', {
       method: 'POST',
@@ -93,6 +107,41 @@ export const apiClient = {
 
   login(input: LoginInput): Promise<AuthResponse> {
     return requestJson<AuthResponse>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  googleAuth(idToken: string): Promise<AuthResponse> {
+    return requestJson<AuthResponse>('/api/auth/google', {
+      method: 'POST',
+      body: JSON.stringify({ idToken }),
+    });
+  },
+
+  verifyEmail(token: string): Promise<AuthResponse & MessageResponse> {
+    return requestJson<AuthResponse & MessageResponse>('/api/auth/verify-email', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    });
+  },
+
+  resendVerification(input: ResendVerificationInput): Promise<MessageResponse> {
+    return requestJson<MessageResponse>('/api/auth/resend-verification', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  forgotPassword(input: ForgotPasswordInput): Promise<MessageResponse> {
+    return requestJson<MessageResponse>('/api/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  resetPassword(input: ResetPasswordInput): Promise<MessageResponse> {
+    return requestJson<MessageResponse>('/api/auth/reset-password', {
       method: 'POST',
       body: JSON.stringify(input),
     });

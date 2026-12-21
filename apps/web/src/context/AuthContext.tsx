@@ -3,18 +3,31 @@ import type { LoginInput, PublicUser, SignupInput } from '@krikbuzz/shared';
 import { ApiClientError, apiClient } from '../lib/api';
 
 const TOKEN_STORAGE_KEY = 'krikbuzz_live_token';
+const PENDING_EMAIL_STORAGE_KEY = 'krikbuzz_pending_verification_email';
 
 interface AuthContextValue {
   user: PublicUser | null;
   token: string | null;
   isInitializing: boolean;
+  googleClientId: string | null;
+  emailConfigured: boolean;
+  pendingVerificationEmail: string | null;
+  setPendingVerificationEmail: (email: string | null) => void;
   login: (input: LoginInput) => Promise<PublicUser>;
+  loginWithGoogle: (idToken: string) => Promise<PublicUser>;
   signup: (input: SignupInput) => Promise<PublicUser>;
+  completeEmailVerification: (verificationToken: string) => Promise<{
+    message: string;
+    user: PublicUser;
+  }>;
   logout: () => void;
   refreshProfile: () => Promise<PublicUser | null>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+
+const ENV_GOOGLE_CLIENT_ID =
+  (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim() || null;
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [token, setToken] = useState<string | null>(() =>
@@ -24,6 +37,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isInitializing, setIsInitializing] = useState<boolean>(() =>
     Boolean(localStorage.getItem(TOKEN_STORAGE_KEY)),
   );
+  const [googleClientId, setGoogleClientId] = useState<string | null>(
+    ENV_GOOGLE_CLIENT_ID,
+  );
+  const [emailConfigured, setEmailConfigured] = useState<boolean>(false);
+  const [pendingVerificationEmail, setPendingEmailState] = useState<string | null>(
+    () => sessionStorage.getItem(PENDING_EMAIL_STORAGE_KEY),
+  );
+
+  const setPendingVerificationEmail = useCallback((email: string | null) => {
+    if (email) {
+      sessionStorage.setItem(PENDING_EMAIL_STORAGE_KEY, email);
+    } else {
+      sessionStorage.removeItem(PENDING_EMAIL_STORAGE_KEY);
+    }
+    setPendingEmailState(email);
+  }, []);
 
   const clearSession = useCallback(() => {
     localStorage.removeItem(TOKEN_STORAGE_KEY);
@@ -44,7 +73,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(res.user);
       return res.user;
     } catch (err) {
-      if (err instanceof ApiClientError && err.status === 401) {
+      if (
+        err instanceof ApiClientError &&
+        (err.status === 401 || err.status === 403)
+      ) {
         clearSession();
       }
       return null;
@@ -53,10 +85,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let active = true;
+
+    apiClient
+      .getAuthConfig()
+      .then((cfg) => {
+        if (!active) return;
+        if (!ENV_GOOGLE_CLIENT_ID && cfg.googleClientId) {
+          setGoogleClientId(cfg.googleClientId);
+        }
+        setEmailConfigured(cfg.emailConfigured);
+      })
+      .catch(() => {
+        // Non-fatal if API is offline during initial render
+      });
+
     const storedToken = localStorage.getItem(TOKEN_STORAGE_KEY);
     if (!storedToken) {
       setIsInitializing(false);
-      return;
+      return () => {
+        active = false;
+      };
     }
 
     apiClient
@@ -79,21 +127,57 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [clearSession]);
 
-  const login = useCallback(async (input: LoginInput): Promise<PublicUser> => {
-    const res = await apiClient.login(input);
-    localStorage.setItem(TOKEN_STORAGE_KEY, res.token);
-    setToken(res.token);
-    setUser(res.user);
-    return res.user;
-  }, []);
+  const login = useCallback(
+    async (input: LoginInput): Promise<PublicUser> => {
+      const res = await apiClient.login(input);
+      localStorage.setItem(TOKEN_STORAGE_KEY, res.token);
+      setToken(res.token);
+      setUser(res.user);
+      setPendingVerificationEmail(null);
+      return res.user;
+    },
+    [setPendingVerificationEmail],
+  );
 
-  const signup = useCallback(async (input: SignupInput): Promise<PublicUser> => {
-    const res = await apiClient.signup(input);
-    localStorage.setItem(TOKEN_STORAGE_KEY, res.token);
-    setToken(res.token);
-    setUser(res.user);
-    return res.user;
-  }, []);
+  const loginWithGoogle = useCallback(
+    async (idToken: string): Promise<PublicUser> => {
+      const res = await apiClient.googleAuth(idToken);
+      localStorage.setItem(TOKEN_STORAGE_KEY, res.token);
+      setToken(res.token);
+      setUser(res.user);
+      setPendingVerificationEmail(null);
+      return res.user;
+    },
+    [setPendingVerificationEmail],
+  );
+
+  /**
+   * Signup issues a restricted pre-verification token on the backend; the user
+   * does NOT receive full authenticated access in the UI until verified.
+   */
+  const signup = useCallback(
+    async (input: SignupInput): Promise<PublicUser> => {
+      const res = await apiClient.signup(input);
+      clearSession();
+      setPendingVerificationEmail(res.user.email);
+      return res.user;
+    },
+    [clearSession, setPendingVerificationEmail],
+  );
+
+  const completeEmailVerification = useCallback(
+    async (
+      verificationToken: string,
+    ): Promise<{ message: string; user: PublicUser }> => {
+      const res = await apiClient.verifyEmail(verificationToken);
+      localStorage.setItem(TOKEN_STORAGE_KEY, res.token);
+      setToken(res.token);
+      setUser(res.user);
+      setPendingVerificationEmail(null);
+      return { message: res.message, user: res.user };
+    },
+    [setPendingVerificationEmail],
+  );
 
   const logout = useCallback(() => {
     clearSession();
@@ -105,8 +189,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         user,
         token,
         isInitializing,
+        googleClientId,
+        emailConfigured,
+        pendingVerificationEmail,
+        setPendingVerificationEmail,
         login,
+        loginWithGoogle,
         signup,
+        completeEmailVerification,
         logout,
         refreshProfile,
       }}
