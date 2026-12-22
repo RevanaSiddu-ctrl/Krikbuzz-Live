@@ -356,5 +356,77 @@ describe('M6 AI Commentary & Grounded Ask the Match Assistant', () => {
       expect(hallucinated.body.answer).toContain('Rohit Sharma');
       expect(hallucinated.body.answer).toContain('10 runs');
     });
+
+    it('answers natural phrasings for team runs, most sixes, currently batting, completed overs, and previous over', async () => {
+      const teamRuns = await request(app)
+        .post('/api/matches/demo/ask')
+        .send({ question: 'How many runs has the team scored?' });
+      expect(teamRuns.status).toBe(200);
+      expect(teamRuns.body.answer).toContain('12/1');
+
+      const mostSixes = await request(app)
+        .post('/api/matches/demo/ask')
+        .send({ question: 'Which player has scored the most sixes?' });
+      expect(mostSixes.status).toBe(200);
+      expect(mostSixes.body.answer).toContain('Rohit Sharma');
+      expect(mostSixes.body.answer).toContain('1 six');
+
+      const batting = await request(app)
+        .post('/api/matches/demo/ask')
+        .send({ question: 'Who is currently batting?' });
+      expect(batting.status).toBe(200);
+      expect(batting.body.answer).toContain('Rohit Sharma');
+      expect(batting.body.answer).not.toContain('Virat Kohli');
+
+      const prevBeforeComplete = await request(app)
+        .post('/api/matches/demo/ask')
+        .send({ question: 'What happened in the previous over?' });
+      expect(prevBeforeComplete.status).toBe(200);
+      expect(prevBeforeComplete.body.answer).toMatch(/Over 1.*still in progress/i);
+
+      // Finish Over 1 (balls 0.5 and 0.6) and start Over 2 (1.1)
+      await recordBall('demo', {
+        batter: 'Suryakumar Yadav',
+        nonStriker: 'Rohit Sharma',
+        bowler: 'Pat Cummins',
+        runsOffBat: 1,
+        extraType: 'none',
+        extraRuns: 0,
+        isWicket: false,
+      });
+      await recordBall('demo', {
+        batter: 'Rohit Sharma',
+        nonStriker: 'Suryakumar Yadav',
+        bowler: 'Pat Cummins',
+        runsOffBat: 0,
+        extraType: 'none',
+        extraRuns: 0,
+        isWicket: false,
+      });
+      await recordBall('demo', {
+        batter: 'Suryakumar Yadav',
+        nonStriker: 'Rohit Sharma',
+        bowler: 'Mitchell Starc',
+        runsOffBat: 4,
+        extraType: 'none',
+        extraRuns: 0,
+        isWicket: false,
+      });
+
+      const oversCompleted = await request(app)
+        .post('/api/matches/demo/ask')
+        .send({ question: 'How many overs have been completed?' });
+      expect(oversCompleted.status).toBe(200);
+      expect(oversCompleted.body.answer).toContain('1 completed over');
+
+      const prevOver = await request(app)
+        .post('/api/matches/demo/ask')
+        .send({ question: 'What happened in the previous over?' });
+      expect(prevOver.status).toBe(200);
+      expect(prevOver.body.answer).toContain('Over 1');
+      expect(prevOver.body.answer).toContain('13 runs');
+      expect(prevOver.body.answer).toContain('1 wicket');
+      expect(prevOver.body.answer).not.toContain('Over 2');
+    });
   });
 });

@@ -349,6 +349,36 @@ function extractUnknownSubjectMention(
     'latest',
     'first',
     'second',
+    'previous',
+    'completed',
+    'finished',
+    'done',
+    'currently',
+    'now',
+    'present',
+    'crease',
+    'scored',
+    'score',
+    'runs',
+    'wickets',
+    'wicket',
+    'six',
+    'sixes',
+    'four',
+    'fours',
+    'boundary',
+    'boundaries',
+    'overs',
+    'balls',
+    'team',
+    'player',
+    'players',
+    'hit',
+    'struck',
+    'bowled',
+    'taken',
+    'took',
+    'conceded',
   ]);
 
   for (const pattern of entityTriggerPatterns) {
@@ -421,6 +451,7 @@ function buildAllowedNumbersSet(
     nums.add(String(inn.wickets));
     nums.add(String(inn.legalBalls));
     nums.add(inn.overs);
+    nums.add(String(Math.floor(inn.legalBalls / 6)));
     nums.add(String(Math.floor(inn.legalBalls / 6) + 1));
     nums.add(String(inn.runRate));
     if (inn.targetRuns !== null) nums.add(String(inn.targetRuns));
@@ -585,10 +616,101 @@ function buildDeterministicGroundedAnswer(params: {
     return `Verified match statistics: Latest delivery (${latest.overDisplay}, Innings ${latest.inningsNumber}) — ${latest.bowler} to ${latest.batter}: ${latest.totalRuns} run${latest.totalRuns === 1 ? '' : 's'}${latest.isWicket ? ` and WICKET (${latest.wicketType ?? 'out'})` : ''}.`;
   }
 
+  if (
+    /(?:most|highest|maximum|max|top)\s+six/i.test(q) ||
+    /(?:which\s+player|who).*\bsixes?\b/i.test(q)
+  ) {
+    if (params.players.batters.length === 0) {
+      return 'I cannot answer that question because no batting records are available yet.';
+    }
+    const maxSixes = Math.max(...params.players.batters.map((b) => b.sixes));
+    if (maxSixes === 0) {
+      return 'Verified match statistics: No sixes have been hit yet in this match (0 sixes across all batters).';
+    }
+    const leaders = params.players.batters
+      .filter((b) => b.sixes === maxSixes)
+      .sort((a, b) => b.runs - a.runs);
+    if (leaders.length === 1) {
+      const top = leaders[0]!;
+      return `Verified match statistics: ${top.name} has scored the most sixes with ${top.sixes} six${top.sixes === 1 ? '' : 'es'} (${top.runs} runs off ${top.balls} balls).`;
+    }
+    const names = leaders.map((b) => `${b.name} (${b.runs} runs)`).join(' and ');
+    return `Verified match statistics: ${names} share the most sixes with ${maxSixes} six${maxSixes === 1 ? '' : 'es'} each.`;
+  }
+
+  if (
+    /(?:most|highest|maximum|max|top)\s+four/i.test(q) ||
+    /(?:which\s+player|who).*\bfours?\b/i.test(q)
+  ) {
+    if (params.players.batters.length === 0) {
+      return 'I cannot answer that question because no batting records are available yet.';
+    }
+    const maxFours = Math.max(...params.players.batters.map((b) => b.fours));
+    if (maxFours === 0) {
+      return 'Verified match statistics: No fours have been hit yet in this match (0 fours across all batters).';
+    }
+    const leaders = params.players.batters
+      .filter((b) => b.fours === maxFours)
+      .sort((a, b) => b.runs - a.runs);
+    const names = leaders.map((b) => b.name).join(' and ');
+    return `Verified match statistics: ${names} ${leaders.length === 1 ? 'has' : 'have'} hit the most fours with ${maxFours} four${maxFours === 1 ? '' : 's'}.`;
+  }
+
   if (q.includes('sixes') || q.includes('fours') || q.includes('boundar')) {
     const totalFours = params.players.batters.reduce((acc, b) => acc + b.fours, 0);
     const totalSixes = params.players.batters.reduce((acc, b) => acc + b.sixes, 0);
     return `Verified match statistics: Across stored deliveries so far, batters have hit ${totalFours} four${totalFours === 1 ? '' : 's'} and ${totalSixes} six${totalSixes === 1 ? '' : 'es'}.`;
+  }
+
+  if (
+    /(?:who\s+(?:is|are)\s+(?:currently\s+)?batting|currently\s+batting|at\s+the\s+crease|on\s+strike|current\s+batters?)/i.test(
+      q,
+    )
+  ) {
+    if (params.status === 'completed') {
+      return `I cannot list active batters because the match is already completed (${params.resultText ?? `${inn.battingTeam} ${inn.totalRuns}/${inn.wickets}`}).`;
+    }
+    const activeBatters = inn.battingCard.filter((b) => !b.isOut);
+    if (activeBatters.length === 0) {
+      return 'I cannot answer that question because no active batters are recorded at the crease yet.';
+    }
+    const summary = activeBatters
+      .map((b) => `${b.name} ${b.runs} (${b.balls})`)
+      .join(' and ');
+    return `Verified match statistics: Currently batting for ${inn.battingTeam} (Innings ${inn.inningsNumber}) — ${summary}.`;
+  }
+
+  if (
+    /(?:who\s+is\s+(?:currently\s+)?bowling|currently\s+bowling|current\s+bowler)/i.test(
+      q,
+    )
+  ) {
+    const innBalls = params.cycleBalls.filter((b) => b.inningsNumber === inn.inningsNumber);
+    const latestBall = innBalls[innBalls.length - 1];
+    if (!latestBall) {
+      return 'I cannot answer that question because no deliveries have been bowled yet in the current innings.';
+    }
+    const bowlerCard = inn.bowlingCard.find((bw) => bw.name === latestBall.bowler);
+    const figures = bowlerCard
+      ? `${bowlerCard.wickets}/${bowlerCard.runsConceded} in ${bowlerCard.overs} overs`
+      : 'no figures recorded yet';
+    return `Verified match statistics: ${latestBall.bowler} is currently bowling for ${inn.bowlingTeam} (${figures}).`;
+  }
+
+  if (/\b(?:previous|last)\s+over\b/i.test(q)) {
+    const targetInningsNum = requestedInnings ?? inn.inningsNumber;
+    const targetInn = params.allInnings.find((i) => i.inningsNumber === targetInningsNum) ?? inn;
+    const lastCompletedOver = Math.floor(targetInn.legalBalls / 6);
+    if (lastCompletedOver < 1) {
+      return `I cannot summarize a previous completed over because Over 1 of Innings ${targetInn.inningsNumber} is still in progress (${targetInn.overs}/${params.oversLimit} overs).`;
+    }
+    const prevStat = params.overAggregates.find(
+      (o) => o.inningsNumber === targetInn.inningsNumber && o.overNumber === lastCompletedOver,
+    );
+    if (!prevStat) {
+      return `I cannot answer that question because data for Over ${lastCompletedOver} is unavailable in stored match records.`;
+    }
+    return `Verified match statistics: In the previous completed over (Innings ${targetInn.inningsNumber}, Over ${lastCompletedOver}), ${prevStat.runs} run${prevStat.runs === 1 ? '' : 's'} were scored with ${prevStat.wickets} wicket${prevStat.wickets === 1 ? '' : 's'} (bowled by ${prevStat.bowlers.join(', ')}).`;
   }
 
   if (q.includes('extra')) {
@@ -617,6 +739,9 @@ function buildDeterministicGroundedAnswer(params: {
 
   if (
     q.includes('total runs') ||
+    q.includes('how many runs') ||
+    q.includes('team scored') ||
+    q.includes('runs scored') ||
     q.includes('current score') ||
     q.includes('what is the score') ||
     q.includes('match score') ||
@@ -635,8 +760,9 @@ function buildDeterministicGroundedAnswer(params: {
   }
 
   if (q.includes('over') || q.includes('run rate')) {
-    const activeOverNumber = Math.floor(inn.legalBalls / 6) + 1;
-    return `Verified match statistics: Innings ${inn.inningsNumber} (${inn.battingTeam}) is at ${inn.overs}/${params.oversLimit} overs (over ${activeOverNumber}) with a run rate of ${inn.runRate}.`;
+    const completedOvers = Math.floor(inn.legalBalls / 6);
+    const activeOverNumber = completedOvers + 1;
+    return `Verified match statistics: Innings ${inn.inningsNumber} (${inn.battingTeam}) has ${completedOvers} completed over${completedOvers === 1 ? '' : 's'} (${inn.overs}/${params.oversLimit} overs, currently in over ${activeOverNumber}) with a run rate of ${inn.runRate}.`;
   }
 
   // Specific known player lookup (full name or unique last name >= 4 chars)
