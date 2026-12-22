@@ -5,6 +5,7 @@ import type {
   RecordBallInput,
 } from '@krikbuzz/shared';
 import { NotFoundError } from '../../utils/errors.js';
+import { scoreCompletedOverPredictions } from '../predictions/prediction.service.js';
 import {
   getMatchBallsSince,
   getMatchDetailById,
@@ -49,6 +50,17 @@ export async function recordBall(
   options: { loopOnComplete?: boolean } = {},
 ): Promise<RecordedBallOutcome> {
   const outcome = await recordDeliveryTransaction(matchId, input, options);
+
+  if (outcome.overCompleted && outcome.completedOverNumber !== null) {
+    await scoreCompletedOverPredictions({
+      matchId: outcome.ball.matchId,
+      cycle: outcome.ball.cycle,
+      inningsId: outcome.ball.inningsId,
+      inningsNumber: outcome.ball.inningsNumber,
+      overNumber: outcome.completedOverNumber,
+    });
+  }
+
   for (const listener of ballListeners) {
     try {
       listener(outcome);

@@ -4,9 +4,9 @@
 | :--- | :--- | :--- | :--- |
 | **M1** | Authentication, Google OAuth, Email Verification, Password Reset & RBAC | Completed & Tested | `ead20fa`, `a570328`, `08328bc` |
 | **M2** | Live Feed, Cricket Data Model & Demo Ball Engine | Completed & Tested | `8de27b1` |
-| **M3** | Real-Time WebSocket Broadcast, Replay & Simulator Loop | Completed & Tested | *(committed next)* |
-| **M4** | Over Predictions & Leaderboard | In Progress | — |
-| **M5** | Fan Chat & AI Moderation | Pending | — |
+| **M3** | Real-Time WebSocket Broadcast, Replay & Simulator Loop | Completed & Tested | `f24ff2f` |
+| **M4** | Over Predictions & Leaderboard | Completed & Tested | *(committed next)* |
+| **M5** | Fan Chat & AI Moderation | In Progress | — |
 | **M6** | AI Commentary & Ask the Match | Pending | — |
 | **M7** | Product Quality, Frontend Match Centre & Final Polish | Pending | — |
 
@@ -32,11 +32,17 @@
 - Slow-consumer backpressure protection (`maxBufferedBytes`) and 25s ping/pong heartbeat cleanup
 - Continuous `demo` match ball simulator generating deliveries every 2.5s and looping across cycles cleanly (`apps/api/src/modules/realtime/demoSimulator.ts`)
 
+## Implemented Features (M4)
+- Persistent `Prediction` model (`@@unique([matchId, cycle, inningsNumber, overNumber, userId])`) in `apps/api/prisma/schema.prisma`
+- `POST /api/matches/:id/predictions`, `GET /api/matches/:id/leaderboard`, and `GET /api/matches/:id/predictions/me` (`apps/api/src/modules/predictions/`)
+- Over locking when an over starts, bucket validation (`0-5`, `6-10`, `11+`), and automatic scoring (`10` exact, `3` adjacent, `0` otherwise) upon over completion
+
 ## Tested Features
 - **M1 Backend (`apps/api/src/modules/auth/auth.test.ts`):** 16/16 passing
 - **M1 Frontend (`apps/web/src/App.test.tsx`):** 6/6 passing
-- **M2 Backend (`apps/api/src/modules/matches/match.test.ts`):** 4/4 passing (normal, dot, 4/6 boundaries, wickets, wides, no-balls, byes, leg-byes, over & innings transitions, concurrent `seq` uniqueness, `since` replay, derived scorecard)
-- **M3 Backend (`apps/api/src/modules/realtime/realtime.test.ts`):** 5/5 passing (single/multi-client live streaming, 50 simultaneous clients benchmark: avg `2.91ms`, P95 `4ms`, max `5ms`, `0` missing, `0` duplicates, concurrent reconnect replay, server restart recovery, backpressure & error handling)
+- **M2 Backend (`apps/api/src/modules/matches/match.test.ts`):** 4/4 passing
+- **M3 Backend (`apps/api/src/modules/realtime/realtime.test.ts`):** 5/5 passing (50-client WS benchmark: avg `2.91–3.03ms`, P95 `4–5ms`, max `5–6ms`, `0` missing, `0` duplicates)
+- **M4 Backend (`apps/api/src/modules/predictions/prediction.test.ts`):** 4/4 passing (auth enforcement, bucket validation, concurrent/duplicate prevention, over start locking, automatic scoring, multi-innings leaderboard ranking)
 
 ## Remaining Features
 - M2–M6 backend milestones (currently executing)

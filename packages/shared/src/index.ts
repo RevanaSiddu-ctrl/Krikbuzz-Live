@@ -351,3 +351,49 @@ export type ServerWsMessage =
   | WsCommentaryMessage
   | WsChatMessage
   | WsErrorMessage;
+
+// ============================================================================
+// M4: Over Predictions & Leaderboard Contracts
+// ============================================================================
+
+export const PREDICTION_BUCKETS = ['0-5', '6-10', '11+'] as const;
+export type PredictionBucket = (typeof PREDICTION_BUCKETS)[number];
+
+export const createPredictionSchema = z
+  .object({
+    inningsNumber: z.number().int().min(1).max(2).optional(),
+    overNumber: z.number().int().min(1).max(50),
+    bucket: z.enum(PREDICTION_BUCKETS, {
+      errorMap: () => ({
+        message: 'Prediction bucket must be one of: 0-5, 6-10, 11+',
+      }),
+    }),
+  })
+  .strip();
+
+export type CreatePredictionInput = z.infer<typeof createPredictionSchema>;
+
+export interface PredictionDto {
+  id: string;
+  matchId: string;
+  cycle: number;
+  inningsNumber: number;
+  overNumber: number;
+  userId: string;
+  bucket: PredictionBucket;
+  actualRuns: number | null;
+  actualBucket: PredictionBucket | null;
+  pointsAwarded: number | null;
+  scoredAt: string | null;
+  createdAt: string;
+}
+
+export interface LeaderboardEntryDto {
+  rank: number;
+  userId: string;
+  userName: string;
+  totalPoints: number;
+  predictionsCount: number;
+  exactHits: number;
+  adjacentHits: number;
+}

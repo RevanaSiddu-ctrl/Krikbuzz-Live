@@ -20,6 +20,7 @@ model User {
 
   verificationTokens  EmailVerificationToken[]
   passwordResetTokens PasswordResetToken[]
+  predictions         Prediction[]
 
   @@map("users")
 }
@@ -42,8 +43,9 @@ model Match {
   createdAt            DateTime @default(now()) @map("created_at")
   updatedAt            DateTime @updatedAt @map("updated_at")
 
-  innings Innings[]
-  balls   BallEvent[]
+  innings     Innings[]
+  balls       BallEvent[]
+  predictions Prediction[]
 
   @@map("matches")
 }
@@ -100,6 +102,29 @@ model BallEvent {
   @@index([matchId, seq])
   @@index([inningsId, overNumber])
   @@map("ball_events")
+}
+
+model Prediction {
+  id            String    @id @default(cuid())
+  matchId       String    @map("match_id")
+  cycle         Int       @default(1)
+  inningsNumber Int       @map("innings_number")
+  overNumber    Int       @map("over_number")
+  userId        String    @map("user_id")
+  bucket        String
+  actualRuns    Int?      @map("actual_runs")
+  actualBucket  String?   @map("actual_bucket")
+  pointsAwarded Int?      @map("points_awarded")
+  scoredAt      DateTime? @map("scored_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  match Match @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([matchId, cycle, inningsNumber, overNumber, userId])
+  @@index([matchId, cycle, inningsNumber, overNumber])
+  @@index([matchId, userId])
+  @@map("predictions")
 }
 
 model EmailVerificationToken {

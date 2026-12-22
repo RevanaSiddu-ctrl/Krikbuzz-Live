@@ -1,7 +1,12 @@
 import { Router } from 'express';
-import { recordBallSchema } from '@krikbuzz/shared';
+import { createPredictionSchema, recordBallSchema } from '@krikbuzz/shared';
 import { authenticate, authorizeRole } from '../../middleware/auth.js';
 import { validateBody } from '../../middleware/validate.js';
+import {
+  handleCreatePrediction,
+  handleGetLeaderboard,
+  handleGetMyPredictions,
+} from '../predictions/prediction.controller.js';
 import {
   handleGetMatch,
   handleGetMatchBalls,
@@ -21,3 +26,11 @@ matchRouter.post(
   validateBody(recordBallSchema),
   handleRecordBall,
 );
+matchRouter.post(
+  '/:id/predictions',
+  authenticate,
+  validateBody(createPredictionSchema),
+  handleCreatePrediction,
+);
+matchRouter.get('/:id/predictions/me', authenticate, handleGetMyPredictions);
+matchRouter.get('/:id/leaderboard', handleGetLeaderboard);
