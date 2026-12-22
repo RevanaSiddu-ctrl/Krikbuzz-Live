@@ -296,3 +296,58 @@ export interface MatchSummaryDto {
 export interface MatchDetailDto extends MatchSummaryDto {
   recentBalls: BallEventDto[];
 }
+
+// ============================================================================
+// M3–M6: Real-time WebSocket Event Contracts
+// ============================================================================
+
+export interface WsBallMessage {
+  type: 'ball';
+  seq: number;
+  matchId: string;
+  ball: BallEventDto;
+  emittedAt: number;
+}
+
+export interface WsReplayCompleteMessage {
+  type: 'replay_complete';
+  matchId: string;
+  lastSeq: number;
+}
+
+export interface WsCommentaryMessage {
+  type: 'commentary';
+  matchId: string;
+  seq: number;
+  ballId: string;
+  commentary: string;
+}
+
+export interface ChatMessageDto {
+  id: string;
+  matchId: string;
+  userId: string;
+  userName: string;
+  userRole: UserRole;
+  content: string;
+  createdAt: string;
+}
+
+export interface WsChatMessage {
+  type: 'chat';
+  matchId: string;
+  message: ChatMessageDto;
+}
+
+export interface WsErrorMessage {
+  type: 'error';
+  code: string;
+  message: string;
+}
+
+export type ServerWsMessage =
+  | WsBallMessage
+  | WsReplayCompleteMessage
+  | WsCommentaryMessage
+  | WsChatMessage
+  | WsErrorMessage;

@@ -3,9 +3,9 @@
 | Milestone | Scope | Status | Commit Hash |
 | :--- | :--- | :--- | :--- |
 | **M1** | Authentication, Google OAuth, Email Verification, Password Reset & RBAC | Completed & Tested | `ead20fa`, `a570328`, `08328bc` |
-| **M2** | Live Feed, Cricket Data Model & Demo Ball Engine | Completed & Tested | *(committed next)* |
-| **M3** | Real-Time WebSocket Broadcast, Replay & Simulator Loop | In Progress | — |
-| **M4** | Over Predictions & Leaderboard | Pending | — |
+| **M2** | Live Feed, Cricket Data Model & Demo Ball Engine | Completed & Tested | `8de27b1` |
+| **M3** | Real-Time WebSocket Broadcast, Replay & Simulator Loop | Completed & Tested | *(committed next)* |
+| **M4** | Over Predictions & Leaderboard | In Progress | — |
 | **M5** | Fan Chat & AI Moderation | Pending | — |
 | **M6** | AI Commentary & Ask the Match | Pending | — |
 | **M7** | Product Quality, Frontend Match Centre & Final Polish | Pending | — |
@@ -26,10 +26,17 @@
 - Automatic innings 1 → innings 2 transition with target calculation and match completion result text
 - Auto-provisioned `demo` match (`GET /api/matches`, `GET /api/matches/:id`, `GET /api/matches/:id/balls?since=<seq>`, admin `POST /api/matches/:id/balls`)
 
+## Implemented Features (M3)
+- WebSocket server on `/ws?matchId=<id>&since=<seq>` (`apps/api/src/modules/realtime/wsServer.ts`) with strict replay-then-live queue ordering and `seq` deduplication
+- Scaling-ready `RealtimeBus` abstraction (`apps/api/src/modules/realtime/realtimeBus.ts`) prepared for Redis Pub/Sub horizontal scaling
+- Slow-consumer backpressure protection (`maxBufferedBytes`) and 25s ping/pong heartbeat cleanup
+- Continuous `demo` match ball simulator generating deliveries every 2.5s and looping across cycles cleanly (`apps/api/src/modules/realtime/demoSimulator.ts`)
+
 ## Tested Features
 - **M1 Backend (`apps/api/src/modules/auth/auth.test.ts`):** 16/16 passing
 - **M1 Frontend (`apps/web/src/App.test.tsx`):** 6/6 passing
 - **M2 Backend (`apps/api/src/modules/matches/match.test.ts`):** 4/4 passing (normal, dot, 4/6 boundaries, wickets, wides, no-balls, byes, leg-byes, over & innings transitions, concurrent `seq` uniqueness, `since` replay, derived scorecard)
+- **M3 Backend (`apps/api/src/modules/realtime/realtime.test.ts`):** 5/5 passing (single/multi-client live streaming, 50 simultaneous clients benchmark: avg `2.91ms`, P95 `4ms`, max `5ms`, `0` missing, `0` duplicates, concurrent reconnect replay, server restart recovery, backpressure & error handling)
 
 ## Remaining Features
 - M2–M6 backend milestones (currently executing)
