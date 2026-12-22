@@ -647,19 +647,19 @@ export function MatchDetailPage() {
         </div>
       </div>
 
-      {/* Main Broadcast Scoreboard */}
-      <section className="broadcast-card stadium-grid mt-5 p-5 sm:p-7">
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/10 pb-4">
+      {/* Minimal Match Scoreboard */}
+      <section className="broadcast-card mt-5 p-5 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-800 pb-4">
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded bg-white/10 px-2 py-0.5 font-mono text-[11px] font-semibold uppercase text-slate-200">
+              <span className="rounded bg-pitch-850 px-2 py-0.5 font-mono text-[11px] font-semibold uppercase text-slate-300">
                 {match.format}
               </span>
               <span className="font-mono text-xs text-slate-400">
                 ID: {match.id}
               </span>
             </div>
-            <h1 className="font-display text-xl font-bold text-white sm:text-3xl">
+            <h1 className="font-display text-xl font-bold text-white sm:text-2xl">
               {match.title}
             </h1>
             <p className="flex items-center gap-1.5 text-xs text-slate-400">
@@ -671,8 +671,8 @@ export function MatchDetailPage() {
           <span
             className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-mono text-xs font-semibold uppercase ${
               isLive
-                ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/40'
-                : 'bg-white/10 text-slate-200 ring-1 ring-white/15'
+                ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/35'
+                : 'bg-slate-800 text-slate-300'
             }`}
           >
             {isLive && <Radio className="h-3.5 w-3.5 animate-pulse" />}
@@ -682,21 +682,24 @@ export function MatchDetailPage() {
 
         {activeInnings && (
           <div className="mt-5 grid gap-4 md:grid-cols-12 md:items-center">
-            <div className="space-y-1.5 md:col-span-7">
+            <div className="space-y-1.5 md:col-span-6">
               <p className="font-mono text-xs uppercase tracking-wider text-emerald-400">
                 Innings {activeInnings.inningsNumber} · {activeInnings.battingTeam}{' '}
                 vs {activeInnings.bowlingTeam}
+                {activeInnings.targetRuns !== null
+                  ? ` · Target ${activeInnings.targetRuns}`
+                  : ''}
               </p>
               <div className="flex flex-wrap items-baseline gap-3">
                 <span
                   data-testid="live-score"
-                  className="font-display text-4xl font-bold tracking-tight text-white sm:text-5xl"
+                  className="font-display text-4xl font-bold tabular-nums tracking-tight text-white sm:text-5xl"
                 >
                   {activeInnings.totalRuns}/{activeInnings.wickets}
                 </span>
                 <span
                   data-testid="live-overs"
-                  className="font-mono text-lg text-slate-300"
+                  className="font-mono text-lg tabular-nums text-slate-300"
                 >
                   ({activeInnings.overs} / {match.oversLimit} ov)
                 </span>
@@ -709,30 +712,32 @@ export function MatchDetailPage() {
               )}
             </div>
 
-            <div className="grid grid-cols-3 gap-2.5 md:col-span-5">
-              <div className="rounded-xl border border-white/10 bg-pitch-950/80 p-3">
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 md:col-span-6">
+              <div className="rounded-lg border border-slate-800 bg-pitch-950 p-3">
+                <p className="text-[11px] uppercase text-slate-400">Score</p>
+                <p className="mt-1 font-mono text-lg font-bold tabular-nums text-white">
+                  {activeInnings.totalRuns}
+                </p>
+              </div>
+              <div className="rounded-lg border border-slate-800 bg-pitch-950 p-3">
+                <p className="text-[11px] uppercase text-slate-400">Wickets</p>
+                <p className="mt-1 font-mono text-lg font-bold tabular-nums text-white">
+                  {activeInnings.wickets}
+                </p>
+              </div>
+              <div className="rounded-lg border border-slate-800 bg-pitch-950 p-3">
                 <p className="text-[11px] uppercase text-slate-400">Run Rate</p>
                 <p
                   data-testid="live-run-rate"
-                  className="mt-1 font-mono text-lg font-bold text-white"
+                  className="mt-1 font-mono text-lg font-bold tabular-nums text-white"
                 >
                   {activeInnings.runRate.toFixed(2)}
                 </p>
               </div>
-              <div className="rounded-xl border border-white/10 bg-pitch-950/80 p-3">
+              <div className="rounded-lg border border-slate-800 bg-pitch-950 p-3">
                 <p className="text-[11px] uppercase text-slate-400">Extras</p>
-                <p className="mt-1 font-mono text-lg font-bold text-white">
+                <p className="mt-1 font-mono text-lg font-bold tabular-nums text-white">
                   {activeInnings.extras.total}
-                </p>
-              </div>
-              <div className="rounded-xl border border-white/10 bg-pitch-950/80 p-3">
-                <p className="text-[11px] uppercase text-slate-400">
-                  {activeInnings.targetRuns !== null ? 'Target' : 'Cycle'}
-                </p>
-                <p className="mt-1 font-mono text-lg font-bold text-white">
-                  {activeInnings.targetRuns !== null
-                    ? activeInnings.targetRuns
-                    : `#${match.currentCycle}`}
                 </p>
               </div>
             </div>

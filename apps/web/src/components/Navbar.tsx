@@ -41,28 +41,23 @@ export function Navbar() {
   }
 
   return (
-    <header className="sticky top-0 z-40 border-b border-white/10 bg-pitch-950/90 backdrop-blur-xl">
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
+    <header className="sticky top-0 z-40 border-b border-slate-800/90 bg-pitch-950/95 backdrop-blur">
+      <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4 sm:px-6">
         <Link
           to={user ? '/matches' : '/login'}
-          className="group flex items-center gap-3 focus:outline-none"
+          className="group flex items-center gap-2.5 focus:outline-none"
           aria-label="Krikbuzz Live home"
         >
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-emerald-600 text-pitch-950 shadow-emeraldGlow transition-transform duration-200 group-hover:scale-105">
-            <Radio className="h-5 w-5" />
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500 text-pitch-950">
+            <Radio className="h-4 w-4" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="font-display text-lg font-bold tracking-tight text-white">
-                KRIKBUZZ
-              </span>
-              <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-emerald-400 ring-1 ring-emerald-500/30">
-                LIVE
-              </span>
-            </div>
-            <p className="hidden text-[11px] text-slate-400 sm:block">
-              Broadcast Match Centre
-            </p>
+          <div className="flex items-center gap-2">
+            <span className="font-display text-base font-bold tracking-tight text-white">
+              KRIKBUZZ
+            </span>
+            <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-emerald-400">
+              LIVE
+            </span>
           </div>
         </Link>
 

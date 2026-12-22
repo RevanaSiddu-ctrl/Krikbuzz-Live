@@ -11,15 +11,15 @@ export default {
       },
       colors: {
         pitch: {
-          950: '#070B12',
-          900: '#0D1420',
-          850: '#131C2B',
-          800: '#1A2639',
+          950: '#0B0E14',
+          900: '#121721',
+          850: '#181F2C',
+          800: '#212A3A',
         },
       },
       boxShadow: {
-        broadcast: '0 20px 50px -12px rgba(0, 0, 0, 0.7)',
-        emeraldGlow: '0 0 30px -8px rgba(16, 185, 129, 0.35)',
+        broadcast: '0 1px 2px 0 rgba(0, 0, 0, 0.35)',
+        emeraldGlow: 'none',
       },
     },
   },
