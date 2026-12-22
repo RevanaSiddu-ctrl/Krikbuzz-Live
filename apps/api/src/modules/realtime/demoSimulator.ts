@@ -1,6 +1,7 @@
 import type { RecordBallInput } from '@krikbuzz/shared';
+import { NotFoundError } from '../../utils/errors.js';
 import { DEMO_MATCH_ID, ensureDemoMatch, getMatchDetailById } from '../matches/match.repository.js';
-import { recordBall } from '../matches/match.service.js';
+import { recordBall, type RecordedBallOutcome } from '../matches/match.service.js';
 
 const TEAM_A_BATTERS = [
   'Rohit Sharma',
@@ -55,22 +56,35 @@ interface SimulatorState {
   lastInnings: number;
 }
 
-const state: SimulatorState = {
-  strikerIdx: 0,
-  nonStrikerIdx: 1,
-  nextBatterIdx: 2,
-  bowlerIdx: 0,
-  lastCycle: 1,
-  lastInnings: 1,
-};
+const matchStates = new Map<string, SimulatorState>();
 
-function resetInningsLineup(cycle: number, inningsNumber: number): void {
-  state.strikerIdx = 0;
-  state.nonStrikerIdx = 1;
-  state.nextBatterIdx = 2;
-  state.bowlerIdx = 0;
-  state.lastCycle = cycle;
-  state.lastInnings = inningsNumber;
+function getOrCreateState(matchId: string): SimulatorState {
+  let s = matchStates.get(matchId);
+  if (!s) {
+    s = {
+      strikerIdx: 0,
+      nonStrikerIdx: 1,
+      nextBatterIdx: 2,
+      bowlerIdx: 0,
+      lastCycle: 1,
+      lastInnings: 1,
+    };
+    matchStates.set(matchId, s);
+  }
+  return s;
+}
+
+function resetInningsLineup(
+  s: SimulatorState,
+  cycle: number,
+  inningsNumber: number,
+): void {
+  s.strikerIdx = 0;
+  s.nonStrikerIdx = 1;
+  s.nextBatterIdx = 2;
+  s.bowlerIdx = 0;
+  s.lastCycle = cycle;
+  s.lastInnings = inningsNumber;
 }
 
 function generateRealisticDelivery(
@@ -182,56 +196,75 @@ function generateRealisticDelivery(
   };
 }
 
-export async function generateNextDemoBall(): Promise<void> {
-  await ensureDemoMatch();
-  const match = await getMatchDetailById(DEMO_MATCH_ID);
-  if (!match) return;
+/**
+ * Simulates and persists one realistic cricket delivery for the specified match.
+ * Used both by the continuous `demo` background loop and the admin-only
+ * `POST /api/matches/:id/simulate` contract endpoint.
+ */
+export async function simulateMatchDelivery(
+  matchId: string,
+): Promise<RecordedBallOutcome> {
+  if (matchId === DEMO_MATCH_ID) {
+    await ensureDemoMatch();
+  }
+  const match = await getMatchDetailById(matchId);
+  if (!match) {
+    throw new NotFoundError(`Match "${matchId}" was not found`);
+  }
 
+  const s = getOrCreateState(matchId);
   const isStartingNewCycle = match.status === 'completed';
   const effectiveCycle = isStartingNewCycle
     ? match.currentCycle + 1
     : match.currentCycle;
   const effectiveInnings = isStartingNewCycle ? 1 : match.currentInningsNumber;
 
-  if (
-    effectiveCycle !== state.lastCycle ||
-    effectiveInnings !== state.lastInnings
-  ) {
-    resetInningsLineup(effectiveCycle, effectiveInnings);
+  if (effectiveCycle !== s.lastCycle || effectiveInnings !== s.lastInnings) {
+    resetInningsLineup(s, effectiveCycle, effectiveInnings);
   }
 
   const batters = effectiveInnings === 1 ? TEAM_A_BATTERS : TEAM_B_BATTERS;
   const bowlers = effectiveInnings === 1 ? TEAM_B_BOWLERS : TEAM_A_BOWLERS;
 
-  const batter = batters[state.strikerIdx] ?? batters[0]!;
-  const nonStriker = batters[state.nonStrikerIdx] ?? batters[1]!;
-  const bowler = bowlers[state.bowlerIdx % bowlers.length] ?? bowlers[0]!;
+  const batter = batters[s.strikerIdx] ?? batters[0]!;
+  const nonStriker = batters[s.nonStrikerIdx] ?? batters[1]!;
+  const bowler = bowlers[s.bowlerIdx % bowlers.length] ?? bowlers[0]!;
 
   const input = generateRealisticDelivery(batter, nonStriker, bowler);
-  const outcome = await recordBall(DEMO_MATCH_ID, input, {
-    loopOnComplete: true,
+  const outcome = await recordBall(matchId, input, {
+    loopOnComplete: matchId === DEMO_MATCH_ID,
   });
 
   if (outcome.inningsCompleted) {
-    resetInningsLineup(outcome.ball.cycle, outcome.ball.inningsNumber === 1 ? 2 : 1);
-    return;
+    resetInningsLineup(
+      s,
+      outcome.ball.cycle,
+      outcome.ball.inningsNumber === 1 ? 2 : 1,
+    );
+    return outcome;
   }
 
   if (outcome.ball.isWicket) {
-    state.strikerIdx = Math.min(state.nextBatterIdx, batters.length - 1);
-    state.nextBatterIdx = Math.min(state.nextBatterIdx + 1, batters.length - 1);
+    s.strikerIdx = Math.min(s.nextBatterIdx, batters.length - 1);
+    s.nextBatterIdx = Math.min(s.nextBatterIdx + 1, batters.length - 1);
   } else if (outcome.ball.runsOffBat % 2 === 1) {
-    const tmp = state.strikerIdx;
-    state.strikerIdx = state.nonStrikerIdx;
-    state.nonStrikerIdx = tmp;
+    const tmp = s.strikerIdx;
+    s.strikerIdx = s.nonStrikerIdx;
+    s.nonStrikerIdx = tmp;
   }
 
   if (outcome.overCompleted) {
-    const tmp = state.strikerIdx;
-    state.strikerIdx = state.nonStrikerIdx;
-    state.nonStrikerIdx = tmp;
-    state.bowlerIdx = (state.bowlerIdx + 1) % bowlers.length;
+    const tmp = s.strikerIdx;
+    s.strikerIdx = s.nonStrikerIdx;
+    s.nonStrikerIdx = tmp;
+    s.bowlerIdx = (s.bowlerIdx + 1) % bowlers.length;
   }
+
+  return outcome;
+}
+
+export async function generateNextDemoBall(): Promise<void> {
+  await simulateMatchDelivery(DEMO_MATCH_ID);
 }
 
 export interface DemoSimulatorHandle {

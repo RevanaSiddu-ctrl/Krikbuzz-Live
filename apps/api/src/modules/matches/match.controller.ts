@@ -7,6 +7,7 @@ import {
   getMatches,
   recordBall,
 } from './match.service.js';
+import { simulateMatchDelivery } from '../realtime/demoSimulator.js';
 
 export async function handleListMatches(
   _req: Request,
@@ -68,6 +69,20 @@ export async function handleRecordBall(
   try {
     const matchId = String(req.params.id ?? '');
     const outcome = await recordBall(matchId, req.body as RecordBallInput);
+    res.status(201).json(outcome);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function handleSimulateMatch(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const matchId = String(req.params.id ?? '');
+    const outcome = await simulateMatchDelivery(matchId);
     res.status(201).json(outcome);
   } catch (err) {
     next(err);

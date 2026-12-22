@@ -16,6 +16,7 @@ import {
   type RecordedBallOutcome,
 } from './match.repository.js';
 
+export type { RecordedBallOutcome } from './match.repository.js';
 export type BallEventListener = (outcome: RecordedBallOutcome) => void;
 
 const ballListeners = new Set<BallEventListener>();

@@ -261,5 +261,21 @@ describe('M5 Fan Chat, Match Rooms, Rate Limiting & AI Moderation', () => {
       .set('Authorization', `Bearer ${fan2Token}`)
       .send({ content: 'Fan 2 checking in!' });
     expect(otherUserRes.status).toBe(201);
+
+    // Evaluator contract payload shape { text } works equivalently to { content }
+    const textShapeRes = await request(app)
+      .post('/api/matches/demo/chat')
+      .set('Authorization', `Bearer ${fan2Token}`)
+      .send({ text: 'Clean cover drive via { text } payload!' });
+    expect(textShapeRes.status).toBe(201);
+    expect(textShapeRes.body.message.content).toBe(
+      'Clean cover drive via { text } payload!',
+    );
+
+    const emptyTextRes = await request(app)
+      .post('/api/matches/demo/chat')
+      .set('Authorization', `Bearer ${fan2Token}`)
+      .send({ text: '   ' });
+    expect(emptyTextRes.status).toBe(400);
   });
 });

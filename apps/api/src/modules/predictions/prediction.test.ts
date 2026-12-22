@@ -285,4 +285,19 @@ describe('M4 Over Predictions, Automatic Scoring & Leaderboard', () => {
       pointsAwarded: 10,
     });
   });
+
+  it('accepts the evaluator contract payload shape { innings, over, bucket }', async () => {
+    const contractRes = await request(app)
+      .post('/api/matches/demo/predictions')
+      .set('Authorization', `Bearer ${fan1Token}`)
+      .send({ innings: 1, over: 3, bucket: '11+' });
+
+    expect(contractRes.status).toBe(201);
+    expect(contractRes.body.prediction).toMatchObject({
+      matchId: 'demo',
+      inningsNumber: 1,
+      overNumber: 3,
+      bucket: '11+',
+    });
+  });
 });

@@ -1,3 +1,10 @@
+/**
+ * Grounded "Ask the Match" Service.
+ * Prevents AI hallucinations & prompt injection by:
+ * 1) rejecting SQL/prompt-injection & off-topic queries upfront,
+ * 2) computing every run, wicket, over, and player figure from Prisma DB records, and
+ * 3) validating any LLM-phrased response against stored player names and numbers.
+ */
 import type { BatterStat, BowlerStat, InningsScorecard } from '@krikbuzz/shared';
 import { getGeminiClient } from '../../services/gemini.service.js';
 import { NotFoundError } from '../../utils/errors.js';

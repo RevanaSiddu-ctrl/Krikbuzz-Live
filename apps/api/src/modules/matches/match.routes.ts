@@ -22,6 +22,7 @@ import {
   handleGetMatchBalls,
   handleListMatches,
   handleRecordBall,
+  handleSimulateMatch,
 } from './match.controller.js';
 
 export const matchRouter = Router();
@@ -35,6 +36,12 @@ matchRouter.post(
   authorizeRole('admin'),
   validateBody(recordBallSchema),
   handleRecordBall,
+);
+matchRouter.post(
+  '/:id/simulate',
+  authenticate,
+  authorizeRole('admin'),
+  handleSimulateMatch,
 );
 matchRouter.post(
   '/:id/predictions',

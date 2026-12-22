@@ -370,14 +370,30 @@ export type PredictionBucket = (typeof PREDICTION_BUCKETS)[number];
 export const createPredictionSchema = z
   .object({
     inningsNumber: z.number().int().min(1).max(2).optional(),
-    overNumber: z.number().int().min(1).max(50),
+    innings: z.number().int().min(1).max(2).optional(),
+    overNumber: z.number().int().min(1).max(50).optional(),
+    over: z.number().int().min(1).max(50).optional(),
     bucket: z.enum(PREDICTION_BUCKETS, {
       errorMap: () => ({
         message: 'Prediction bucket must be one of: 0-5, 6-10, 11+',
       }),
     }),
   })
-  .strip();
+  .strip()
+  .superRefine((data, ctx) => {
+    if (data.overNumber === undefined && data.over === undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Over number (over or overNumber) is required',
+        path: ['overNumber'],
+      });
+    }
+  })
+  .transform((data) => ({
+    inningsNumber: data.inningsNumber ?? data.innings,
+    overNumber: (data.overNumber ?? data.over)!,
+    bucket: data.bucket,
+  }));
 
 export type CreatePredictionInput = z.infer<typeof createPredictionSchema>;
 
@@ -412,13 +428,29 @@ export interface LeaderboardEntryDto {
 
 export const sendChatMessageSchema = z
   .object({
-    content: z
-      .string({ required_error: 'Message content is required' })
-      .trim()
-      .min(1, 'Message cannot be empty')
-      .max(500, 'Message must be 500 characters or fewer'),
+    content: z.string().trim().optional(),
+    text: z.string().trim().optional(),
   })
-  .strip();
+  .strip()
+  .superRefine((data, ctx) => {
+    const raw = data.content !== undefined ? data.content : data.text;
+    if (raw === undefined || raw.length === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Message content cannot be empty',
+        path: ['content'],
+      });
+    } else if (raw.length > 500) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Message must be 500 characters or fewer',
+        path: ['content'],
+      });
+    }
+  })
+  .transform((data) => ({
+    content: (data.content !== undefined ? data.content : data.text)!,
+  }));
 
 export type SendChatMessageInput = z.infer<typeof sendChatMessageSchema>;
 

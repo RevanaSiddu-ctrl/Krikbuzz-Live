@@ -1,3 +1,10 @@
+/**
+ * Real-Time Match WebSocket Hub (`/ws?matchId=<id>&since=<seq>`).
+ * Reconnect guarantee: subscribes to the match bus BEFORE querying historical balls
+ * so concurrent live deliveries buffer in `pendingLiveQueue`, replays DB balls
+ * strictly in ascending `seq` order, drains queued frames while deduplicating on
+ * `lastSentSeq`, and switches cleanly to live streaming with slow-consumer drops.
+ */
 import type { Server as HttpServer, IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { URL } from 'node:url';

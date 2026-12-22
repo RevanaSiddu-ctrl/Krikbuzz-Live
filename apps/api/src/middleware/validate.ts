@@ -1,8 +1,10 @@
 import type { NextFunction, Request, Response } from 'express';
-import type { ZodSchema } from 'zod';
+import type { ZodType, ZodTypeDef } from 'zod';
 import { ValidationError } from '../utils/errors.js';
 
-export function validateBody<T>(schema: ZodSchema<T>) {
+export function validateBody<Output, Input = Output>(
+  schema: ZodType<Output, ZodTypeDef, Input>,
+) {
   return (req: Request, _res: Response, next: NextFunction): void => {
     const result = schema.safeParse(req.body);
     if (!result.success) {

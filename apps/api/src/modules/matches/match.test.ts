@@ -356,5 +356,21 @@ describe('M2 Live Feed, Cricket Scoring Engine & Match API', () => {
         isWicket: false,
       });
     expect(fanPost.status).toBe(403);
+
+    // Admin-only POST /api/matches/:id/simulate contract check
+    const unauthSim = await request(app).post('/api/matches/demo/simulate');
+    expect(unauthSim.status).toBe(401);
+
+    const fanSim = await request(app)
+      .post('/api/matches/demo/simulate')
+      .set('Authorization', `Bearer ${fanLogin.body.token}`);
+    expect(fanSim.status).toBe(403);
+
+    const adminSim = await request(app)
+      .post('/api/matches/demo/simulate')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(adminSim.status).toBe(201);
+    expect(adminSim.body.ball.seq).toBe(12);
+    expect(adminSim.body.ball.matchId).toBe('demo');
   });
 });
