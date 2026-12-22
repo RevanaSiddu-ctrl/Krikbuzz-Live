@@ -207,6 +207,13 @@ describe('M5 Fan Chat, Match Rooms, Rate Limiting & AI Moderation', () => {
     expect(profane.status).toBe(422);
     expect(profane.body.error?.code).toBe('MODERATION_BLOCKED');
 
+    const harassment = await request(app)
+      .post('/api/matches/demo/chat')
+      .set('Authorization', `Bearer ${fanToken}`)
+      .send({ content: 'you are stupid and an idiot' });
+    expect(harassment.status).toBe(422);
+    expect(harassment.body.error?.code).toBe('MODERATION_BLOCKED');
+
     // 2. AI moderation block -> 422
     setModerationEvaluatorForTesting(async () => ({
       allowed: false,

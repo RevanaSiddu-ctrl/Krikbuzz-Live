@@ -9,10 +9,11 @@ export interface ModerationDecision {
 
 export type AiModerationEvaluator = (content: string) => Promise<ModerationDecision>;
 
-// Deterministic local pre-screen for explicit profanity, slurs, threats, and hate speech.
+// Deterministic local pre-screen for explicit profanity, harassment, slurs, threats, and hate speech.
 const BLOCKED_PATTERNS: RegExp[] = [
-  /\b(fuck|fucking|fucker|shit|bitch|asshole|bastard|dick|cunt|whore|slut)\b/i,
-  /\b(kill yourself|kys|i will kill|bomb|terrorist|die in|murder you)\b/i,
+  /\b(fuck|fucking|fucker|shit|bullshit|bitch|asshole|bastard|dick|cunt|whore|slut|dumbass|jackass)\b/i,
+  /\b(idiot|stupid|moron|imbecile|loser|scum|worthless|pathetic|trash|shut up|you suck)\b/i,
+  /\b(kill yourself|kys|i will kill|bomb|terrorist|die in|murder you|go die)\b/i,
   /\b(nigger|nigga|faggot|retard|chink|spic|kike)\b/i,
   /\b(scam|phishing|free crypto|click this link to win)\b/i,
 ];
