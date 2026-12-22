@@ -56,13 +56,13 @@
 - Fault tolerance & bundle optimization: top-level `ErrorBoundary.tsx`, lazy route code-splitting for `MatchDetailPage` and `AdminPage`, and Vite `react-vendor` manual chunking
 
 ## Tested Features
-- **Backend (`apps/api`):** 39/39 passing across 6 suites (`auth` 16, `matches` 4, `realtime` 5, `predictions` 4, `chat` 5, `ai` 5)
-- **Frontend (`apps/web/src/App.test.tsx`):** 8/8 passing (unauthenticated redirects & destination restore, fan vs admin role gating, instant WS scoreboard/commentary/chat updates & reconnect replay without duplicates, logout & expired JWT handling, signup validation/verification, over predictions + 409 lock + WS leaderboard refresh, fan chat validation + 422 moderation + 429 rate-limit, Ask the Match quick chips + grounded answers + refusal/error handling)
+- **Backend (`apps/api`):** 40/40 passing across 6 suites (`auth` 16, `matches` 4, `realtime` 5, `predictions` 5, `chat` 5, `ai` 5 — including `{ innings, over, bucket }`, `{ text }`, and admin-only `POST /api/matches/:id/simulate` contracts)
+- **Frontend (`apps/web/src/App.test.tsx`):** 8/8 passing (Minimal Dark Slate UI, unauthenticated redirects & destination restore, fan vs admin role gating, instant WS scoreboard/commentary/chat updates & reconnect replay without duplicates, logout & expired JWT handling, signup validation/verification, over predictions + 409 lock + WS leaderboard refresh, fan chat validation + 422 moderation + 429 rate-limit, Ask the Match quick chips + grounded answers + refusal/error handling)
 - **Workspace Checks:** `pnpm typecheck`, `pnpm lint`, and `pnpm build` passing cleanly with zero chunk warnings
-- **M2 Backend (`apps/api/src/modules/matches/match.test.ts`):** 4/4 passing
-- **M3 Backend (`apps/api/src/modules/realtime/realtime.test.ts`):** 5/5 passing (latest 50-client WS benchmark: avg `3.65ms`, P95 `6ms`, max `7ms`, `0` missing, `0` duplicates)
-- **M4 Backend (`apps/api/src/modules/predictions/prediction.test.ts`):** 4/4 passing
-- **M5 Backend (`apps/api/src/modules/chat/chat.test.ts`):** 5/5 passing
+- **M2 Backend (`apps/api/src/modules/matches/match.test.ts`):** 4/4 passing (including `POST /api/matches/:id/simulate` RBAC & sequencing)
+- **M3 Backend (`apps/api/src/modules/realtime/realtime.test.ts`):** 5/5 passing (latest 50-client WS benchmark: avg `5.03ms`, P95 `8ms`, max `10ms`, `0` missing, `0` duplicates)
+- **M4 Backend (`apps/api/src/modules/predictions/prediction.test.ts`):** 5/5 passing (including `{ innings, over, bucket }`)
+- **M5 Backend (`apps/api/src/modules/chat/chat.test.ts`):** 5/5 passing (including `{ text }`)
 - **M6 Backend (`apps/api/src/modules/ai/ai.test.ts`):** 5/5 passing (non-blocking slow AI commentary, resilient fallback, top scorer/runs/wickets/over/best bowling queries, unknown player, unsupported topic, empty question, prompt injection refusal, AI outage fallback, anti-hallucination rejection)
 
 ## Remaining Features

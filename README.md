@@ -73,12 +73,13 @@ pnpm dev
 | M2 | `GET` | `/api/matches/:id` | Public | Full match scoreboard, batting/bowling cards, and recent balls |
 | M2 | `GET` | `/api/matches/:id/balls?since=<seq>` | Public | Replay historical balls with `seq > since` |
 | M2 | `POST` | `/api/matches/:id/balls` | Admin JWT | Record a manual delivery |
+| M2 | `POST` | `/api/matches/:id/simulate` | Admin JWT | Simulate & broadcast next realistic delivery for a match |
 | M3 | `WS` | `/ws?matchId=<id>&since=<seq>` | Public | Replay missed balls then stream live `ball`, `commentary`, `chat` events |
-| M4 | `POST` | `/api/matches/:id/predictions` | Verified JWT | Submit over prediction (`0-5`, `6-10`, `11+`) before over starts |
+| M4 | `POST` | `/api/matches/:id/predictions` | Verified JWT | Submit over prediction (`{ innings, over, bucket }` / `{ inningsNumber, overNumber, bucket }`) before over starts |
 | M4 | `GET` | `/api/matches/:id/predictions/me` | Verified JWT | View your match predictions & points |
 | M4 | `GET` | `/api/matches/:id/leaderboard` | Public | Match leaderboard ranked by points |
 | M5 | `GET` | `/api/matches/:id/chat` | Public | Fetch recent match chat messages |
-| M5 | `POST` | `/api/matches/:id/chat` | Verified JWT | Post moderated chat message (5 msgs / 10s rate limit; `422` if abusive; `503` if AI moderation fails) |
+| M5 | `POST` | `/api/matches/:id/chat` | Verified JWT | Post moderated chat message (`{ text }` / `{ content }`, 5 msgs / 10s rate limit; `422` if abusive; `503` if AI moderation fails) |
 | M6 | `POST` | `/api/matches/:id/ask` | Public | Grounded Ask the Match Q&A backed by DB statistics |
 
 ---
