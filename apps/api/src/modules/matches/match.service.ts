@@ -5,6 +5,7 @@ import type {
   RecordBallInput,
 } from '@krikbuzz/shared';
 import { NotFoundError } from '../../utils/errors.js';
+import { scheduleBallCommentary } from '../ai/commentary.service.js';
 import { scoreCompletedOverPredictions } from '../predictions/prediction.service.js';
 import {
   getMatchBallsSince,
@@ -71,5 +72,9 @@ export async function recordBall(
       );
     }
   }
+
+  // Non-blocking AI commentary generation: never delays ball broadcast or simulator
+  void scheduleBallCommentary(outcome.ball);
+
   return outcome;
 }

@@ -413,3 +413,23 @@ export const sendChatMessageSchema = z
   .strip();
 
 export type SendChatMessageInput = z.infer<typeof sendChatMessageSchema>;
+
+// ============================================================================
+// M6: Ask the Match Contracts
+// ============================================================================
+
+export const askMatchSchema = z
+  .object({
+    question: z
+      .string({ required_error: 'Question is required' })
+      .trim()
+      .min(1, 'Question cannot be empty')
+      .max(300, 'Question must be 300 characters or fewer'),
+  })
+  .strip();
+
+export type AskMatchInput = z.infer<typeof askMatchSchema>;
+
+export interface AskMatchResponse {
+  answer: string;
+}

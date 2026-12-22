@@ -1,11 +1,13 @@
 import { Router } from 'express';
 import {
+  askMatchSchema,
   createPredictionSchema,
   recordBallSchema,
   sendChatMessageSchema,
 } from '@krikbuzz/shared';
 import { authenticate, authorizeRole } from '../../middleware/auth.js';
 import { validateBody } from '../../middleware/validate.js';
+import { handleAskMatch } from '../ai/ai.controller.js';
 import {
   handleGetChatMessages,
   handlePostChatMessage,
@@ -49,3 +51,4 @@ matchRouter.post(
   validateBody(sendChatMessageSchema),
   handlePostChatMessage,
 );
+matchRouter.post('/:id/ask', validateBody(askMatchSchema), handleAskMatch);

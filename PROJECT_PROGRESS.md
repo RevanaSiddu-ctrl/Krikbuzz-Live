@@ -6,9 +6,9 @@
 | **M2** | Live Feed, Cricket Data Model & Demo Ball Engine | Completed & Tested | `8de27b1` |
 | **M3** | Real-Time WebSocket Broadcast, Replay & Simulator Loop | Completed & Tested | `f24ff2f` |
 | **M4** | Over Predictions & Leaderboard | Completed & Tested | `68fbbe2` |
-| **M5** | Fan Chat & AI Moderation | Completed & Tested | *(committed next)* |
-| **M6** | AI Commentary & Ask the Match | In Progress | — |
-| **M7** | Product Quality, Frontend Match Centre & Final Polish | Pending | — |
+| **M5** | Fan Chat & AI Moderation | Completed & Tested | `6a84660` |
+| **M6** | AI Commentary & Ask the Match | Completed & Tested | *(committed next)* |
+| **M7** | Product Quality, Frontend Match Centre & Final Polish | Pending (Awaiting Approval) | — |
 
 ---
 
@@ -43,13 +43,18 @@
 - Real-time match-room chat broadcast over WebSocket (`type: "chat"`)
 - Fail-closed content moderation (`apps/api/src/services/moderation.service.ts` + `gemini.service.ts`): returns `422 MODERATION_BLOCKED` for abusive content and `503 MODERATION_UNAVAILABLE` if the AI moderation provider fails
 
+## Implemented Features (M6)
+- Non-blocking asynchronous ball commentary (`apps/api/src/modules/ai/commentary.service.ts`) generating one concise line from actual ball data, persisting to `BallEvent.commentary`, broadcasting `type: "commentary"` over WS, and falling back deterministically on slow/failed AI calls without blocking the simulator
+- Grounded Ask the Match endpoint (`POST /api/matches/:id/ask`, `apps/api/src/modules/ai/askMatch.service.ts`) computing exact stats from stored DB records, blocking prompt injections & arbitrary SQL, refusing unknown players & unsupported topics, and post-validating any LLM response against stored facts
+
 ## Tested Features
 - **M1 Backend (`apps/api/src/modules/auth/auth.test.ts`):** 16/16 passing
 - **M1 Frontend (`apps/web/src/App.test.tsx`):** 6/6 passing
 - **M2 Backend (`apps/api/src/modules/matches/match.test.ts`):** 4/4 passing
-- **M3 Backend (`apps/api/src/modules/realtime/realtime.test.ts`):** 5/5 passing (50-client WS benchmark: avg `2.60–4.00ms`, P95 `4–7ms`, max `5–7ms`, `0` missing, `0` duplicates)
+- **M3 Backend (`apps/api/src/modules/realtime/realtime.test.ts`):** 5/5 passing (50-client WS benchmark: avg `2.60–5.16ms`, P95 `4–10ms`, max `5–12ms`, `0` missing, `0` duplicates)
 - **M4 Backend (`apps/api/src/modules/predictions/prediction.test.ts`):** 4/4 passing
-- **M5 Backend (`apps/api/src/modules/chat/chat.test.ts`):** 5/5 passing (auth enforcement, empty/overlong validation, match-room isolation & realtime WS delivery, 422 abusive block, 503 fail-closed outage handling, sequential & concurrent 5/10s rate limit)
+- **M5 Backend (`apps/api/src/modules/chat/chat.test.ts`):** 5/5 passing
+- **M6 Backend (`apps/api/src/modules/ai/ai.test.ts`):** 5/5 passing (non-blocking slow AI commentary, resilient fallback, top scorer/runs/wickets/over/best bowling queries, unknown player, unsupported topic, empty question, prompt injection refusal, AI outage fallback, anti-hallucination rejection)
 
 ## Remaining Features
 - M2–M6 backend milestones (currently executing)

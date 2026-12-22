@@ -14,13 +14,12 @@ const userChatLocks = new Map<string, Promise<unknown>>();
 function withUserChatLock<T>(userId: string, fn: () => Promise<T>): Promise<T> {
   const prev = userChatLocks.get(userId) ?? Promise.resolve();
   const next = prev.then(fn, fn);
-  let tracked!: Promise<void>;
   const cleanup = () => {
     if (userChatLocks.get(userId) === tracked) {
       userChatLocks.delete(userId);
     }
   };
-  tracked = next.then(cleanup, cleanup);
+  const tracked = next.then(cleanup, cleanup);
   userChatLocks.set(userId, tracked);
   return next;
 }
