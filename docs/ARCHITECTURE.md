@@ -21,13 +21,14 @@
 - Predictions lock as soon as any delivery exists in `overNumber` or later.
 - Over completion triggers `scoreCompletedOverPredictions` (`10` exact bucket, `3` adjacent, `0` otherwise).
 
-## 5. Chat & Fail-Closed Moderation (M5)
+## 5. Chat & AI Moderation (M5)
 - Per-user sliding-window rate limiter (`5` messages / `10s`) guarded by `withUserChatLock`.
-- `moderation.service.ts` runs deterministic safety rules + Gemini AI moderation (when enabled) and **fails closed** (`503 MODERATION_UNAVAILABLE`) on AI failure/timeout.
+- `aiClient.service.ts` wraps backend-only Ollama (`OLLAMA_BASE_URL`, `OLLAMA_MODEL=qwen3:4b`, `OLLAMA_THINK=false`, `<think>` tag stripping) and optional Gemini fallback; never exposed to `apps/web`.
+- `moderation.service.ts` runs deterministic safety rules (`422`) + dedicated safety classifier (`OLLAMA_MODERATION_MODEL` or `OLLAMA_MODEL`, supporting JSON and Llama-Guard formats). Fails closed (`503 MODERATION_UNAVAILABLE`) when `MODERATION_REQUIRE_AI=true`, and falls back to deterministic safety filtering when `MODERATION_REQUIRE_AI=false` and local Ollama is offline.
 
 ## 6. AI Commentary & Grounded Ask the Match (M6)
-- `commentary.service.ts` runs asynchronously after `recordBall` broadcasts the ball so slow/failed AI calls never delay live streams or stop the simulator.
-- `askMatch.service.ts` blocks prompt injections & SQL attempts, computes all stats via Prisma + `deriveInningsScorecard`, refuses unknown players/unsupported topics, and runs `isResponseGroundedInSnapshot` to reject hallucinated LLM numbers or player names.
+- `commentary.service.ts` enqueues deliveries onto a sequential background worker (`scheduleBallCommentary`) after `recordBall` broadcasts the ball so slow/offline Ollama inference never delays live streams. Generated lines are checked by `isCommentaryGroundedInBall` to prevent invented scores or wickets.
+- `askMatch.service.ts` blocks prompt injections & SQL attempts, computes all stats via Prisma + `deriveInningsScorecard`, refuses unknown players/unsupported topics, routes phrasing through `getAiClient()` (Ollama Qwen3 4B by default), and runs `isResponseGroundedInSnapshot` to reject hallucinated LLM numbers or player names.
 
 ## 7. Frontend Match Centre & Product Quality (M7)
 - **Authentication-Gated Shell:** `RequireAuth` protects `/`, `/matches`, `/matches/:matchId`, `/account`, and `/admin`; expired/invalid JWTs redirect to `/login` with intended destination recovery; admin actions require server-side `authorizeRole('admin')` enforcement.
@@ -39,4 +40,4 @@ This codebase is engineered and benchmarked for reliable single-instance operati
 - **Verified Load Evidence:** The automated M3 benchmark in `realtime.test.ts` verified **50 simultaneous WebSocket clients** receiving 10 deliveries each with `3.65ms` average latency, `6ms` P95 latency, `7ms` max latency, `0` missing messages, and `0` duplicates.
 - **Database Write Contention:** Local development uses SQLite (`Prisma`), which allows one writer at a time; `withMatchWriteLock` serializes match writes cleanly in one process, while production multi-node deployments should migrate Prisma's datasource to PostgreSQL.
 - **In-Memory Realtime & Rate Limiting:** `InMemoryRealtimeBus` and `userRateWindows` (`chat.service.ts`) live in Node.js process memory. Horizontal scaling across multiple API instances requires implementing a Redis adapter behind `RealtimeBus` (`setRealtimeBusForScaling`) and moving sliding-window rate limits to Redis.
-- **External AI Throughput & Latency:** When `GEMINI_API_KEY` is configured, upstream AI rate limits/timeouts apply; `commentary.service.ts` isolates slow/failing AI calls behind deterministic fallbacks, while `moderation.service.ts` intentionally fails closed (`503`) to prevent unmoderated abuse.
+- **External / Local AI Throughput & Latency:** Local AI inference uses Ollama (`qwen3:4b`) via backend-only `aiClient.service.ts`; `commentary.service.ts` runs asynchronously on a sequential background worker queue so slow/offline models never block live score broadcasts, while `moderation.service.ts` enforces strict fail-closed `503` when `MODERATION_REQUIRE_AI=true`.

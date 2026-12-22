@@ -1,6 +1,6 @@
 import type { BallEventDto } from '@krikbuzz/shared';
 import { prisma } from '../../db/prisma.js';
-import { getGeminiClient } from '../../services/gemini.service.js';
+import { getAiClient } from '../../services/aiClient.service.js';
 import { getRealtimeBus } from '../realtime/realtimeBus.js';
 
 export type BallCommentaryGenerator = (ball: BallEventDto) => Promise<string>;
@@ -41,11 +41,61 @@ export function buildDeterministicCommentary(ball: BallEventDto): string {
   return `${prefix} ${ball.runsOffBat} run${ball.runsOffBat === 1 ? '' : 's'} worked away.`;
 }
 
+/**
+ * Guards against LLM hallucinations in ball commentary by ensuring generated lines
+ * do not invent numbers or contradict wicket/boundary facts on the delivery.
+ */
+export function isCommentaryGroundedInBall(
+  line: string,
+  ball: BallEventDto,
+): boolean {
+  const trimmed = line.replace(/\s+/g, ' ').trim();
+  if (!trimmed || trimmed.length > 220) {
+    return false;
+  }
+
+  const lower = trimmed.toLowerCase();
+
+  if (!ball.isWicket && /\b(wicket|out|bowled|caught|lbw|stumped)\b/i.test(lower)) {
+    return false;
+  }
+  if (ball.runsOffBat !== 6 && /\bsix\b/i.test(lower)) {
+    return false;
+  }
+  if (ball.runsOffBat !== 4 && /\bfour\b/i.test(lower)) {
+    return false;
+  }
+
+  const allowedNumbers = new Set<string>([
+    ball.overDisplay,
+    String(ball.overNumber),
+    String(ball.ballInOver),
+    String(ball.runsOffBat),
+    String(ball.extras),
+    String(ball.totalRuns),
+  ]);
+
+  const numericTokens = trimmed.match(/\b\d+(?:\.\d+)?\b/g) ?? [];
+  for (const num of numericTokens) {
+    if (!allowedNumbers.has(num)) {
+      return false;
+    }
+  }
+
+  const nameTokens = [
+    ...ball.batter.toLowerCase().split(/\s+/),
+    ...ball.bowler.toLowerCase().split(/\s+/),
+    ...(ball.dismissedBatter?.toLowerCase().split(/\s+/) ?? []),
+  ].filter((t) => t.length >= 3);
+
+  return nameTokens.some((tok) => lower.includes(tok));
+}
+
 const defaultAiCommentaryGenerator: BallCommentaryGenerator = async (
   ball: BallEventDto,
 ): Promise<string> => {
-  const gemini = getGeminiClient();
-  if (!gemini.isConfigured()) {
+  const aiClient = getAiClient();
+  if (!aiClient.isConfigured()) {
     return buildDeterministicCommentary(ball);
   }
 
@@ -62,23 +112,24 @@ const defaultAiCommentaryGenerator: BallCommentaryGenerator = async (
     dismissedBatter: ball.dismissedBatter,
   };
 
-  const text = await gemini.generateText({
+  const text = await aiClient.generateText({
     systemInstruction:
-      'You are a concise cricket broadcaster. Write ONE single short commentary sentence (max 160 characters) describing ONLY the provided ball data. Do not invent any player, run, score, or event not present in the JSON.',
+      'You are a concise cricket broadcaster. Write ONE single short commentary line (max 160 characters) describing ONLY the provided ball JSON. Mention the batter and/or bowler, and NEVER invent scores, team totals, match situations, or player actions absent from the JSON.',
     userPrompt: `Ball facts: ${JSON.stringify(ballFacts)}`,
-    timeoutMs: 2500,
-    temperature: 0.3,
+    timeoutMs: 3500,
+    temperature: 0.2,
     maxOutputTokens: 80,
   });
 
   const singleLine = text.replace(/\s+/g, ' ').trim();
-  if (!singleLine || singleLine.length > 220) {
+  if (!isCommentaryGroundedInBall(singleLine, ball)) {
     return buildDeterministicCommentary(ball);
   }
   return singleLine;
 };
 
 let customCommentaryGenerator: BallCommentaryGenerator | null = null;
+let commentaryWorkerChain: Promise<unknown> = Promise.resolve();
 
 export function setCommentaryGeneratorForTesting(
   generator: BallCommentaryGenerator | null,
@@ -135,15 +186,20 @@ export async function generateAndPersistBallCommentary(
 }
 
 /**
- * Fires commentary generation asynchronously so slow/failing AI never delays
- * WebSocket ball broadcasts or halts the match simulator.
+ * Enqueues commentary generation onto a sequential background worker promise chain
+ * so slow or failing Ollama/LLM calls never delay live score delivery or flood local inference.
  */
 export function scheduleBallCommentary(ball: BallEventDto): Promise<string> {
-  return generateAndPersistBallCommentary(ball).catch((err) => {
+  const job = commentaryWorkerChain.then(
+    () => generateAndPersistBallCommentary(ball),
+    () => generateAndPersistBallCommentary(ball),
+  );
+  commentaryWorkerChain = job.catch((err) => {
     console.warn(
-      '[krikbuzz-ai] Async commentary error:',
+      '[krikbuzz-ai] Async commentary worker error:',
       err instanceof Error ? err.message : err,
     );
     return buildDeterministicCommentary(ball);
   });
+  return job;
 }

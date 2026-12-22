@@ -452,8 +452,9 @@ describe('Krikbuzz Live Auth Gating, Roles & Automatic Live Updates', () => {
 
     await waitFor(() => {
       expect(
-        screen.getByText(/0\.3 HUGE SIX! Rohit clears the stadium roof!/i),
-      ).toBeInTheDocument();
+        screen.getAllByText(/0\.3 HUGE SIX! Rohit clears the stadium roof!/i)
+          .length,
+      ).toBeGreaterThanOrEqual(2);
     });
 
     // Realtime chat message arrives over WebSocket
@@ -978,6 +979,12 @@ describe('Krikbuzz Live Auth Gating, Roles & Automatic Live Updates', () => {
     await waitFor(() => {
       expect(screen.getByTestId('live-score')).toHaveTextContent('10/0');
     });
+
+    // Live Fan Chat remains active alongside Ask AI's two sub-parts
+    expect(screen.getByLabelText(/Fan chat message/i)).toBeInTheDocument();
+    expect(screen.getByText(/1 · Live Match Commentary/i)).toBeInTheDocument();
+    expect(screen.getByTestId('live-ai-commentary')).toHaveTextContent('India are 10/0');
+    expect(screen.getByText(/2 · Ask the Match Chat/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Ask AI/i }));
     await user.click(screen.getByRole('button', { name: 'Who is the top scorer?' }));

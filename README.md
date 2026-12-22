@@ -34,7 +34,8 @@ Copy `.env.example` to `.env` at the repository root:
 - `JWT_SECRET` — strong random 32+ character string
 - `GOOGLE_CLIENT_ID` & `VITE_GOOGLE_CLIENT_ID` — Web OAuth Client ID from Google Cloud Console (`http://localhost:5173` Authorized JavaScript origin)
 - `RESEND_API_KEY` — optional for dev (logs links in console when unset; required for real email delivery via Resend)
-- `GEMINI_API_KEY` — optional for dev (enables live Google Gemini moderation, ball commentary, and Ask the Match; obtain free key at `https://aistudio.google.com/apikey`)
+- `AI_PROVIDER` / `OLLAMA_BASE_URL` / `OLLAMA_MODEL` / `OLLAMA_MODERATION_MODEL` — defaults to local Ollama (`http://127.0.0.1:11434`, `qwen3:4b`); install Ollama and run `ollama pull qwen3:4b` for local AI inference (app stays operational offline via deterministic safety/commentary/DB fallbacks unless `MODERATION_REQUIRE_AI=true`)
+- `GEMINI_API_KEY` — optional cloud fallback (only used when `AI_PROVIDER=gemini`)
 - `ADMIN_BOOTSTRAP_EMAIL` / `ADMIN_BOOTSTRAP_PASSWORD` / `ADMIN_BOOTSTRAP_NAME`
 
 ### 4. Database Setup & Migrations

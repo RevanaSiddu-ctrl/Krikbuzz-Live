@@ -41,6 +41,18 @@ const envSchema = z.object({
     .trim()
     .min(1)
     .default('Krikbuzz Live <onboarding@resend.dev>'),
+  AI_PROVIDER: z.enum(['ollama', 'gemini']).default('ollama'),
+  OLLAMA_BASE_URL: z
+    .string()
+    .trim()
+    .url()
+    .default('http://127.0.0.1:11434'),
+  OLLAMA_MODEL: z.string().trim().min(1).default('qwen3:4b'),
+  OLLAMA_MODERATION_MODEL: optionalNonEmpty,
+  OLLAMA_THINK: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
   GEMINI_API_KEY: optionalNonEmpty,
   GEMINI_MODEL: z.string().trim().min(1).default('gemini-2.5-flash'),
   AI_TIMEOUT_MS: z.coerce.number().int().min(500).max(30000).default(5000),

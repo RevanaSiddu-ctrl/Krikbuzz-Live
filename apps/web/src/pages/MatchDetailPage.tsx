@@ -39,7 +39,49 @@ type PageState =
   | { status: 'ready'; match: MatchDetailDto };
 
 type WsConnectionStatus = 'connecting' | 'live' | 'reconnecting' | 'disconnected';
-type InteractiveTab = 'chat' | 'predictions' | 'ask';
+type InteractiveTab = 'ask' | 'predictions';
+
+interface AskThreadEntry {
+  id: string;
+  question: string;
+  answer: string;
+}
+
+function buildLiveCommentaryPulse(
+  match: MatchDetailDto,
+  activeInnings: MatchDetailDto['innings'][number] | undefined,
+  latestBall: BallEventDto | undefined,
+): string {
+  if (!activeInnings) {
+    return `${match.title} is awaiting its opening delivery at ${match.venue}.`;
+  }
+
+  const parts: string[] = [
+    `${activeInnings.battingTeam} are ${activeInnings.totalRuns}/${activeInnings.wickets} in ${activeInnings.overs}/${match.oversLimit} overs (RR ${activeInnings.runRate.toFixed(2)}).`,
+  ];
+
+  if (match.resultText) {
+    parts.push(`Result: ${match.resultText}.`);
+  } else if (activeInnings.targetRuns !== null) {
+    const needed = Math.max(0, activeInnings.targetRuns - activeInnings.totalRuns);
+    parts.push(
+      `Chasing ${activeInnings.targetRuns} — ${needed} run${needed === 1 ? '' : 's'} required.`,
+    );
+  }
+
+  const notOutBatters = activeInnings.battingCard.filter((b) => !b.isOut).slice(0, 2);
+  if (notOutBatters.length > 0) {
+    parts.push(
+      `At the crease: ${notOutBatters.map((b) => `${b.name} ${b.runs}*(${b.balls})`).join(', ')}.`,
+    );
+  }
+
+  if (latestBall?.commentary) {
+    parts.push(`Latest ball: ${latestBall.commentary}`);
+  }
+
+  return parts.join(' ');
+}
 
 function getBallBadgeStyle(ball: BallEventDto): string {
   if (ball.isWicket) {
@@ -137,7 +179,7 @@ export function MatchDetailPage() {
   const [balls, setBalls] = useState<BallEventDto[]>([]);
   const [wsStatus, setWsStatus] = useState<WsConnectionStatus>('connecting');
   const [reconnectTrigger, setReconnectTrigger] = useState(0);
-  const [activeTab, setActiveTab] = useState<InteractiveTab>('chat');
+  const [activeTab, setActiveTab] = useState<InteractiveTab>('ask');
 
   // Chat state
   const [chatMessages, setChatMessages] = useState<ChatMessageDto[]>([]);
@@ -159,7 +201,7 @@ export function MatchDetailPage() {
 
   // Ask the Match state
   const [askQuestion, setAskQuestion] = useState('');
-  const [askAnswer, setAskAnswer] = useState<string | null>(null);
+  const [askThread, setAskThread] = useState<AskThreadEntry[]>([]);
   const [askError, setAskError] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
   const [selectedInningsView, setSelectedInningsView] = useState<number | null>(null);
@@ -232,6 +274,7 @@ export function MatchDetailPage() {
 
     setPageState({ status: 'loading' });
     setBalls([]);
+    setAskThread([]);
     lastSeqRef.current = 0;
 
     try {
@@ -495,7 +538,15 @@ export function MatchDetailPage() {
     setAsking(true);
     try {
       const res = await apiClient.askMatch(readyMatchId, trimmed);
-      setAskAnswer(res.answer);
+      setAskThread((prev) => [
+        ...prev.slice(-11),
+        {
+          id: `${Date.now()}-${prev.length + 1}`,
+          question: trimmed,
+          answer: res.answer,
+        },
+      ]);
+      setAskQuestion('');
     } catch (err) {
       setAskError(
         err instanceof ApiClientError ? err.message : 'Unable to query match.',
@@ -964,109 +1015,125 @@ export function MatchDetailPage() {
           )}
         </section>
 
-        {/* Interactive Realtime Match Centre Panels */}
-        <aside className="broadcast-card flex flex-col p-5 lg:col-span-5">
-          <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-white/10 bg-pitch-950 p-1">
-            {[
-              { id: 'chat' as const, label: 'Chat', icon: MessageSquare },
-              { id: 'predictions' as const, label: 'Predict', icon: Target },
-              { id: 'ask' as const, label: 'Ask AI', icon: Bot },
-            ].map((tab) => {
-              const Icon = tab.icon;
-              const active = activeTab === tab.id;
-              return (
+        {/* Right Column: Always-Active Live Fan Chat + 2-Part Ask AI / Predictions */}
+        <aside className="flex flex-col gap-5 lg:col-span-5">
+          {/* Active Live Fan Chat */}
+          <section
+            aria-label="Live Fan Chat"
+            className="broadcast-card flex flex-col gap-3 p-5"
+          >
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div className="flex items-center gap-2">
+                <MessageSquare className="h-4 w-4 text-emerald-400" />
+                <h2 className="font-display text-sm font-bold text-white">
+                  Live Fan Chat
+                </h2>
+              </div>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-emerald-300">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                Active
+              </span>
+            </div>
+
+            <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
+              {chatMessages.length === 0 ? (
+                <p className="py-6 text-center text-xs text-slate-400">
+                  No fan messages yet. Start the stadium conversation!
+                </p>
+              ) : (
+                chatMessages.map((msg) => (
+                  <div
+                    key={msg.id}
+                    className="rounded-lg border border-slate-800 bg-pitch-950 px-3 py-2 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-emerald-300">
+                        {msg.userName}
+                      </span>
+                      <span className="font-mono text-[10px] uppercase text-slate-500">
+                        {msg.userRole}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-slate-200">{msg.content}</p>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {chatError && (
+              <div
+                role="alert"
+                className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs font-medium text-red-200"
+              >
+                {chatError}
+              </div>
+            )}
+
+            <form onSubmit={handleSendChat} className="space-y-1.5">
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={chatInput}
+                  onChange={(e) => setChatInput(e.target.value)}
+                  placeholder="Cheer responsibly (max 5 msgs / 10s)..."
+                  disabled={chatSending}
+                  aria-label="Fan chat message"
+                  className="min-w-0 flex-1 rounded-lg border border-slate-800 bg-pitch-950 px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-emerald-400 focus:outline-none"
+                />
                 <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-semibold transition ${
-                    active
-                      ? 'bg-emerald-500 text-pitch-950'
-                      : 'text-slate-300 hover:text-white'
+                  type="submit"
+                  disabled={chatSending || !chatInput.trim()}
+                  aria-label="Send chat message"
+                  className="inline-flex items-center justify-center rounded-lg bg-emerald-500 px-3.5 py-2 text-pitch-950 transition hover:bg-emerald-400 disabled:opacity-50"
+                >
+                  {chatSending ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Send className="h-4 w-4" />
+                  )}
+                </button>
+              </div>
+              <div className="flex items-center justify-between text-[11px] text-slate-500">
+                <span>AI-moderated · 1-500 chars</span>
+                <span
+                  className={`font-mono ${
+                    chatInput.trim().length > 500
+                      ? 'font-semibold text-red-300'
+                      : 'text-slate-400'
                   }`}
                 >
-                  <Icon className="h-3.5 w-3.5" />
-                  {tab.label}
-                </button>
-              );
-            })}
-          </div>
-
-          {activeTab === 'chat' && (
-            <div className="mt-4 flex flex-1 flex-col gap-3">
-              <div className="max-h-72 flex-1 space-y-2 overflow-y-auto pr-1">
-                {chatMessages.length === 0 ? (
-                  <p className="py-8 text-center text-xs text-slate-400">
-                    No fan messages yet. Start the stadium conversation!
-                  </p>
-                ) : (
-                  chatMessages.map((msg) => (
-                    <div
-                      key={msg.id}
-                      className="rounded-xl border border-white/10 bg-pitch-950/90 px-3 py-2 text-xs"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-emerald-300">
-                          {msg.userName}
-                        </span>
-                        <span className="font-mono text-[10px] uppercase text-slate-500">
-                          {msg.userRole}
-                        </span>
-                      </div>
-                      <p className="mt-1 text-slate-200">{msg.content}</p>
-                    </div>
-                  ))
-                )}
+                  {chatInput.length} / 500
+                </span>
               </div>
+            </form>
+          </section>
 
-              {chatError && (
-                <div
-                  role="alert"
-                  className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs font-medium text-red-200"
-                >
-                  {chatError}
-                </div>
-              )}
-
-              <form onSubmit={handleSendChat} className="space-y-1.5">
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={chatInput}
-                    onChange={(e) => setChatInput(e.target.value)}
-                    placeholder="Cheer responsibly (max 5 msgs / 10s)..."
-                    disabled={chatSending}
-                    aria-label="Fan chat message"
-                    className="min-w-0 flex-1 rounded-xl border border-white/10 bg-pitch-950 px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-emerald-400 focus:outline-none"
-                  />
+          {/* Ask AI (Live Commentary + Q&A Chat) & Predictions Panel */}
+          <section className="broadcast-card flex flex-col p-5">
+            <div className="grid grid-cols-2 gap-1.5 rounded-lg border border-slate-800 bg-pitch-950 p-1">
+              {[
+                { id: 'ask' as const, label: 'Ask AI', icon: Bot },
+                { id: 'predictions' as const, label: 'Predict', icon: Target },
+              ].map((tab) => {
+                const Icon = tab.icon;
+                const active = activeTab === tab.id;
+                return (
                   <button
-                    type="submit"
-                    disabled={chatSending || !chatInput.trim()}
-                    aria-label="Send chat message"
-                    className="inline-flex items-center justify-center rounded-xl bg-emerald-500 px-3.5 py-2 text-pitch-950 transition hover:bg-emerald-400 disabled:opacity-50"
-                  >
-                    {chatSending ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Send className="h-4 w-4" />
-                    )}
-                  </button>
-                </div>
-                <div className="flex items-center justify-between text-[11px] text-slate-500">
-                  <span>AI-moderated · 1-500 chars</span>
-                  <span
-                    className={`font-mono ${
-                      chatInput.trim().length > 500
-                        ? 'font-semibold text-red-300'
-                        : 'text-slate-400'
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 py-2 text-xs font-semibold transition ${
+                      active
+                        ? 'bg-emerald-500 text-pitch-950'
+                        : 'text-slate-300 hover:text-white'
                     }`}
                   >
-                    {chatInput.length} / 500
-                  </span>
-                </div>
-              </form>
+                    <Icon className="h-3.5 w-3.5" />
+                    {tab.label}
+                  </button>
+                );
+              })}
             </div>
-          )}
 
           {activeTab === 'predictions' && (() => {
             const currentOverStarted = activeInnings
@@ -1266,73 +1333,129 @@ export function MatchDetailPage() {
           })()}
 
           {activeTab === 'ask' && (
-            <div className="mt-4 flex flex-1 flex-col gap-3">
-              <p className="text-xs text-slate-400">
-                Ask grounded questions answered strictly from stored match statistics.
-              </p>
-              <div className="flex flex-wrap gap-1.5">
-                {[
-                  'Who is the top scorer?',
-                  'What is the current score?',
-                  'Who has the best bowling figures?',
-                  'What is the current over?',
-                ].map((sample) => (
-                  <button
-                    key={sample}
-                    type="button"
-                    disabled={asking}
-                    onClick={() => {
-                      setAskQuestion(sample);
-                      void submitAskQuestion(sample);
-                    }}
-                    className="rounded-lg border border-white/10 bg-pitch-950 px-2.5 py-1 text-[11px] text-slate-300 transition hover:border-emerald-400/50 hover:text-white disabled:opacity-50"
-                  >
-                    {sample}
-                  </button>
-                ))}
-              </div>
-              <form onSubmit={handleAskMatch} className="flex gap-2">
-                <input
-                  type="text"
-                  value={askQuestion}
-                  onChange={(e) => setAskQuestion(e.target.value)}
-                  placeholder="e.g. Who is the top scorer?"
-                  disabled={asking}
-                  aria-label="Ask the Match question"
-                  className="min-w-0 flex-1 rounded-xl border border-white/10 bg-pitch-950 px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-emerald-400 focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  disabled={asking || !askQuestion.trim()}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-pitch-950 transition hover:bg-emerald-400 disabled:opacity-50"
-                >
-                  {asking ? (
-                    <>
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      Asking...
-                    </>
-                  ) : (
-                    'Ask'
-                  )}
-                </button>
-              </form>
-              {askError && (
-                <p
-                  role="alert"
-                  className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-200"
-                >
-                  {askError}
-                </p>
-              )}
-              {askAnswer && (
-                <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-3 text-xs leading-relaxed text-slate-200">
-                  {askAnswer}
+            <div className="mt-4 flex flex-1 flex-col gap-4">
+              {/* Sub-part 1: Live Commentary based on Score & Match */}
+              <div
+                aria-label="Live score commentary"
+                className="rounded-lg border border-slate-800 bg-pitch-950 p-3.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-emerald-400">
+                    1 · Live Match Commentary
+                  </span>
+                  <span className="font-mono text-[10px] text-slate-500">
+                    Score-grounded
+                  </span>
                 </div>
-              )}
+                <p
+                  data-testid="live-ai-commentary"
+                  className="mt-2 text-xs leading-relaxed text-slate-200"
+                >
+                  {buildLiveCommentaryPulse(
+                    match,
+                    activeInnings,
+                    orderedBallsNewestFirst[0],
+                  )}
+                </p>
+              </div>
+
+              {/* Sub-part 2: Grounded Ask the Match Q&A Chat */}
+              <div
+                aria-label="Ask the Match Chat"
+                className="flex flex-1 flex-col gap-2.5 border-t border-slate-800 pt-3.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-slate-300">
+                    2 · Ask the Match Chat
+                  </span>
+                  <span className="font-mono text-[10px] text-slate-500">
+                    DB-only · Guardrails active
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    'Who is the top scorer?',
+                    'What is the current score?',
+                    'Who has the best bowling figures?',
+                    'What is the current over?',
+                  ].map((sample) => (
+                    <button
+                      key={sample}
+                      type="button"
+                      disabled={asking}
+                      onClick={() => {
+                        setAskQuestion(sample);
+                        void submitAskQuestion(sample);
+                      }}
+                      className="rounded-md border border-slate-800 bg-pitch-950 px-2.5 py-1 text-[11px] text-slate-300 transition hover:border-emerald-400/50 hover:text-white disabled:opacity-50"
+                    >
+                      {sample}
+                    </button>
+                  ))}
+                </div>
+
+                {askThread.length > 0 && (
+                  <div className="max-h-48 space-y-2 overflow-y-auto pr-1">
+                    {askThread.map((entry) => (
+                      <div key={entry.id} className="space-y-1.5 text-xs">
+                        <div className="rounded-lg border border-slate-800 bg-pitch-850 px-3 py-2 text-slate-100">
+                          <span className="font-mono text-[10px] uppercase text-slate-400">
+                            You ·{' '}
+                          </span>
+                          {entry.question}
+                        </div>
+                        <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/5 px-3 py-2 leading-relaxed text-slate-200">
+                          <span className="font-mono text-[10px] uppercase text-emerald-400">
+                            Match AI ·{' '}
+                          </span>
+                          {entry.answer}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {askError && (
+                  <p
+                    role="alert"
+                    className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-200"
+                  >
+                    {askError}
+                  </p>
+                )}
+
+                <form onSubmit={handleAskMatch} className="flex gap-2">
+                  <input
+                    type="text"
+                    value={askQuestion}
+                    onChange={(e) => setAskQuestion(e.target.value)}
+                    placeholder="Ask about scores, batters, bowlers..."
+                    disabled={asking}
+                    aria-label="Ask the Match question"
+                    className="min-w-0 flex-1 rounded-lg border border-slate-800 bg-pitch-950 px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-emerald-400 focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={asking || !askQuestion.trim()}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-pitch-950 transition hover:bg-emerald-400 disabled:opacity-50"
+                  >
+                    {asking ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        Asking...
+                      </>
+                    ) : (
+                      'Ask'
+                    )}
+                  </button>
+                </form>
+              </div>
             </div>
           )}
-        </aside>
-      </div>
+        </section>
+      </aside>
+    </div>
     </main>
   );
 }

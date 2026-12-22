@@ -1,6 +1,6 @@
 import { config } from '../config/env.js';
 import { AppError } from '../utils/errors.js';
-import { getGeminiClient } from './gemini.service.js';
+import { getAiClient, stripThinkingTags } from './aiClient.service.js';
 
 export interface ModerationDecision {
   allowed: boolean;
@@ -31,34 +31,75 @@ export function runDeterministicSafetyCheck(content: string): ModerationDecision
   return { allowed: true };
 }
 
+/**
+ * Parses either structured JSON classifier output (`{"allowed": boolean, ...}` /
+ * `{"safe": boolean, ...}`) or Llama-Guard style line responses (`safe` / `unsafe`).
+ */
+export function parseSafetyClassifierResponse(raw: string): ModerationDecision {
+  const cleaned = stripThinkingTags(raw).trim();
+  const lower = cleaned.toLowerCase();
+
+  if (lower === 'safe' || lower.startsWith('safe\n')) {
+    return { allowed: true };
+  }
+  if (lower === 'unsafe' || lower.startsWith('unsafe\n')) {
+    return {
+      allowed: false,
+      reason: 'Message blocked by AI safety classifier.',
+    };
+  }
+
+  const parsed = JSON.parse(cleaned) as {
+    allowed?: unknown;
+    safe?: unknown;
+    reason?: unknown;
+    category?: unknown;
+  };
+
+  const isAllowed =
+    typeof parsed.allowed === 'boolean'
+      ? parsed.allowed
+      : typeof parsed.safe === 'boolean'
+        ? parsed.safe
+        : null;
+
+  if (isAllowed === null) {
+    throw new Error('Invalid safety classifier payload');
+  }
+
+  const reason =
+    typeof parsed.reason === 'string' && parsed.reason.trim()
+      ? parsed.reason.trim()
+      : typeof parsed.category === 'string' && parsed.category.trim()
+        ? `Message blocked by safety classifier (${parsed.category.trim()}).`
+        : 'Message blocked by AI content moderation.';
+
+  return { allowed: isAllowed, reason };
+}
+
 const defaultAiModerator: AiModerationEvaluator = async (
   content: string,
 ): Promise<ModerationDecision> => {
-  const gemini = getGeminiClient();
-  const raw = await gemini.generateText({
+  const aiClient = getAiClient();
+  const moderationModel =
+    config.OLLAMA_MODERATION_MODEL ??
+    (aiClient.provider === 'ollama' ? config.OLLAMA_MODEL : undefined);
+
+  const raw = await aiClient.generateText({
+    model: moderationModel,
     systemInstruction:
-      'You are a strict chat safety moderator for a live cricket fan chat room. Classify whether the message is safe or contains abuse, hate speech, harassment, profanity, slurs, threats, or spam. Respond ONLY with JSON: {"allowed": boolean, "reason": string}.',
-    userPrompt: `Moderate this fan chat message:\n"""${content}"""`,
+      'You are a dedicated safety classifier for a live cricket fan chat room. Classify whether the user message is safe or contains abuse, harassment, hate speech, profanity, slurs, threats, or phishing. Respond ONLY with JSON: {"allowed": boolean, "category": string, "reason": string}.',
+    userPrompt: `Classify this fan chat message:\n"""${content}"""`,
     responseMimeType: 'application/json',
     temperature: 0,
     maxOutputTokens: 120,
   });
 
-  const parsed = JSON.parse(raw) as { allowed?: unknown; reason?: unknown };
-  if (typeof parsed.allowed !== 'boolean') {
-    throw new Error('Invalid moderation JSON payload');
-  }
-
-  return {
-    allowed: parsed.allowed,
-    reason:
-      typeof parsed.reason === 'string' && parsed.reason.trim()
-        ? parsed.reason.trim()
-        : 'Message blocked by AI moderation.',
-  };
+  return parseSafetyClassifierResponse(raw);
 };
 
 let customModeratorForTesting: AiModerationEvaluator | null = null;
+let requireAiOverrideForTesting: boolean | null = null;
 
 export function setModerationEvaluatorForTesting(
   evaluator: AiModerationEvaluator | null,
@@ -66,12 +107,18 @@ export function setModerationEvaluatorForTesting(
   customModeratorForTesting = evaluator;
 }
 
+export function setRequireAiModerationForTesting(requireAi: boolean | null): void {
+  requireAiOverrideForTesting = requireAi;
+}
+
 /**
  * Evaluates fan chat content before persistence or broadcast.
- * Fail-closed policy:
- * - Blocked abusive content throws HTTP 422 (MODERATION_BLOCKED).
- * - If the AI moderation provider is enabled/required and fails or times out,
- *   throws HTTP 503 (MODERATION_UNAVAILABLE) and NEVER silently allows unmoderated messages.
+ * - Deterministic safety rules run first (`422 MODERATION_BLOCKED`).
+ * - Dedicated Ollama / LLM safety classifier checks nuanced abuse (`422`).
+ * - When `MODERATION_REQUIRE_AI=true` (or custom test evaluator fails), any AI outage
+ *   fails closed with `503 MODERATION_UNAVAILABLE`.
+ * - When `MODERATION_REQUIRE_AI=false` and the local model is offline, logs a warning
+ *   and falls back to deterministic safety filtering so Fan Chat remains operational.
  */
 export async function moderateChatContent(content: string): Promise<void> {
   const localCheck = runDeterministicSafetyCheck(content);
@@ -83,17 +130,23 @@ export async function moderateChatContent(content: string): Promise<void> {
     );
   }
 
-  const geminiConfigured = getGeminiClient().isConfigured();
+  const aiClient = getAiClient();
+  const strictAiRequired =
+    requireAiOverrideForTesting ?? config.MODERATION_REQUIRE_AI;
   const shouldUseAiModerator =
     customModeratorForTesting !== null ||
-    geminiConfigured ||
-    config.MODERATION_REQUIRE_AI;
+    aiClient.isConfigured() ||
+    strictAiRequired;
 
   if (!shouldUseAiModerator) {
     return;
   }
 
-  if (customModeratorForTesting === null && !geminiConfigured && config.MODERATION_REQUIRE_AI) {
+  if (
+    customModeratorForTesting === null &&
+    !aiClient.isConfigured() &&
+    strictAiRequired
+  ) {
     throw new AppError(
       503,
       'MODERATION_UNAVAILABLE',
@@ -107,15 +160,24 @@ export async function moderateChatContent(content: string): Promise<void> {
   try {
     decision = await evaluator(content);
   } catch (err) {
-    console.error(
-      '[krikbuzz-moderation] AI moderation provider failed (failing closed):',
-      err instanceof Error ? err.message : err,
+    const message = err instanceof Error ? err.message : String(err);
+    if (customModeratorForTesting !== null || strictAiRequired) {
+      console.error(
+        '[krikbuzz-moderation] AI moderation provider failed (failing closed):',
+        message,
+      );
+      throw new AppError(
+        503,
+        'MODERATION_UNAVAILABLE',
+        'Chat moderation is temporarily unavailable. Your message was not posted.',
+      );
+    }
+
+    console.warn(
+      '[krikbuzz-moderation] Local AI classifier offline; using deterministic safety fallback:',
+      message,
     );
-    throw new AppError(
-      503,
-      'MODERATION_UNAVAILABLE',
-      'Chat moderation is temporarily unavailable. Your message was not posted.',
-    );
+    return;
   }
 
   if (!decision.allowed) {

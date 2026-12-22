@@ -41,11 +41,11 @@
 - Persistent `ChatMessage` model and match-room endpoints (`GET /api/matches/:id/chat`, `POST /api/matches/:id/chat`) in `apps/api/src/modules/chat/`
 - Per-user sliding-window rate limiting (`5` messages per `10` seconds) with per-user concurrency serialization
 - Real-time match-room chat broadcast over WebSocket (`type: "chat"`)
-- Fail-closed content moderation (`apps/api/src/services/moderation.service.ts` + `gemini.service.ts`): returns `422 MODERATION_BLOCKED` for abusive content and `503 MODERATION_UNAVAILABLE` if the AI moderation provider fails
+- Backend-only Ollama (`qwen3:4b`) / safety-classifier moderation (`apps/api/src/services/moderation.service.ts` + `aiClient.service.ts`): returns `422 MODERATION_BLOCKED` for abusive content, `503 MODERATION_UNAVAILABLE` when `MODERATION_REQUIRE_AI=true` on provider failure, and resilient deterministic safety fallback offline when `MODERATION_REQUIRE_AI=false`
 
 ## Implemented Features (M6)
-- Non-blocking asynchronous ball commentary (`apps/api/src/modules/ai/commentary.service.ts`) generating one concise line from actual ball data, persisting to `BallEvent.commentary`, broadcasting `type: "commentary"` over WS, and falling back deterministically on slow/failed AI calls without blocking the simulator
-- Grounded Ask the Match endpoint (`POST /api/matches/:id/ask`, `apps/api/src/modules/ai/askMatch.service.ts`) computing exact stats from stored DB records, blocking prompt injections & arbitrary SQL, refusing unknown players & unsupported topics, and post-validating any LLM response against stored facts
+- Non-blocking sequential background worker for ball commentary (`apps/api/src/modules/ai/commentary.service.ts`) powered by local Ollama (`qwen3:4b`) using only that delivery's stored ball facts, checked by `isCommentaryGroundedInBall` to prevent invented stats/actions, persisting to `BallEvent.commentary`, broadcasting `type: "commentary"` over WS, and falling back deterministically offline
+- Grounded Ask the Match endpoint (`POST /api/matches/:id/ask`, `apps/api/src/modules/ai/askMatch.service.ts`) computing exact stats from stored DB records, blocking prompt injections & arbitrary SQL, refusing unknown players & unsupported topics, phrasing answers via backend-only Ollama (`qwen3:4b`), and post-validating any LLM response against stored facts
 
 ## Implemented Features (M7 — Frontend Match Centre, Live Updates & Product Polish)
 - Route protection (`apps/web/src/components/RequireAuth.tsx`): redirects unauthenticated users from `/`, `/matches`, `/matches/:matchId`, `/account`, and `/admin` to `/login`, restores intended destination after login, handles logout and expired JWT `401` redirects
@@ -56,19 +56,19 @@
 - Fault tolerance & bundle optimization: top-level `ErrorBoundary.tsx`, lazy route code-splitting for `MatchDetailPage` and `AdminPage`, and Vite `react-vendor` manual chunking
 
 ## Tested Features
-- **Backend (`apps/api`):** 40/40 passing across 6 suites (`auth` 16, `matches` 4, `realtime` 5, `predictions` 5, `chat` 5, `ai` 5 — including `{ innings, over, bucket }`, `{ text }`, and admin-only `POST /api/matches/:id/simulate` contracts)
-- **Frontend (`apps/web/src/App.test.tsx`):** 8/8 passing (Minimal Dark Slate UI, unauthenticated redirects & destination restore, fan vs admin role gating, instant WS scoreboard/commentary/chat updates & reconnect replay without duplicates, logout & expired JWT handling, signup validation/verification, over predictions + 409 lock + WS leaderboard refresh, fan chat validation + 422 moderation + 429 rate-limit, Ask the Match quick chips + grounded answers + refusal/error handling)
+- **Backend (`apps/api`):** 47/47 passing across 7 suites (`auth` 16, `matches` 6, `realtime` 5, `predictions` 5, `chat` 5, `ai` 5, `ollama` 5 — verifying local Ollama `/api/chat` with `qwen3:4b`, `think: false`, `<think>` stripping, dedicated safety classifier `422`, 5/10s rate limit, non-blocking commentary worker & grounding, Ask the Match DB grounding/refusal, and offline resilience)
+- **Frontend (`apps/web/src/App.test.tsx`):** 10/10 passing (Minimal Dark Slate UI, `"Show previous matches"` toggle & 6-card pagination, auth/role gating, instant WS scoreboard/commentary/chat updates & reconnect replay without duplicates, logout & expired JWT handling, signup validation/verification, predictions + 409 lock + WS leaderboard refresh, chat validation + 422 moderation + 429 rate-limit, Ask the Match)
 - **Workspace Checks:** `pnpm typecheck`, `pnpm lint`, and `pnpm build` passing cleanly with zero chunk warnings
-- **M2 Backend (`apps/api/src/modules/matches/match.test.ts`):** 4/4 passing (including `POST /api/matches/:id/simulate` RBAC & sequencing)
-- **M3 Backend (`apps/api/src/modules/realtime/realtime.test.ts`):** 5/5 passing (latest 50-client WS benchmark: avg `5.03ms`, P95 `8ms`, max `10ms`, `0` missing, `0` duplicates)
+- **M2 Backend (`apps/api/src/modules/matches/match.test.ts`):** 6/6 passing (including `POST /api/matches/:id/simulate`, fixture rollover/archive, and DB pagination)
+- **M3 Backend (`apps/api/src/modules/realtime/realtime.test.ts`):** 5/5 passing (50-client WS benchmark: avg `4.60ms`, P95 `7ms`, max `10ms`, `0` missing, `0` duplicates)
 - **M4 Backend (`apps/api/src/modules/predictions/prediction.test.ts`):** 5/5 passing (including `{ innings, over, bucket }`)
 - **M5 Backend (`apps/api/src/modules/chat/chat.test.ts`):** 5/5 passing (including `{ text }`)
-- **M6 Backend (`apps/api/src/modules/ai/ai.test.ts`):** 5/5 passing (non-blocking slow AI commentary, resilient fallback, top scorer/runs/wickets/over/best bowling queries, unknown player, unsupported topic, empty question, prompt injection refusal, AI outage fallback, anti-hallucination rejection)
+- **M6 & Ollama (`ai.test.ts` + `ollama.test.ts`):** 10/10 passing (non-blocking background commentary worker, ball-level grounding, Ollama Qwen3 4B `/api/chat` contract, top scorer/runs/wickets/over/best bowling queries, unknown player, unsupported topic, prompt injection refusal, offline/outage fallback, anti-hallucination rejection)
 
 ## Remaining Features
 - Optional bonus features (G1 Multi-instance Redis Pub/Sub, G2 Cricket Live API feed, etc.) — **awaiting explicit user approval before starting**
 
 ## Known Issues / Scaling Notes
+- `ollama` CLI (`qwen3:4b`) is not yet installed on the local host PATH; automated tests verified full `/api/chat` HTTP contracts against a local mock Ollama server plus live `ECONNREFUSED` offline fallback behavior. Install Ollama locally and run `ollama pull qwen3:4b` to run live local inference.
 - `RESEND_API_KEY` is currently unset in local `.env` (dev mode logs verification/reset links to console; configure `RESEND_API_KEY` for live email delivery).
-- `GEMINI_API_KEY` is unset in local `.env` (deterministic safety filter, commentary, and grounded DB Ask-the-Match fallbacks are active; configure `GEMINI_API_KEY` to enable Google Gemini calls).
 - Single-node scaling limits documented honestly in `docs/ARCHITECTURE.md` (SQLite single-writer lock, in-memory `InMemoryRealtimeBus` and chat rate-limit windows; 50-client WS load verified, horizontal scaling requires Redis Pub/Sub + PostgreSQL).
