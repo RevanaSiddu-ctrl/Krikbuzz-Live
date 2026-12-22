@@ -20,11 +20,13 @@ function withMatchWriteLock<T>(
 ): Promise<T> {
   const prev = matchWriteLocks.get(matchId) ?? Promise.resolve();
   const next = prev.then(fn, fn);
-  const tracked = next.finally(() => {
+  let tracked!: Promise<void>;
+  const cleanup = () => {
     if (matchWriteLocks.get(matchId) === tracked) {
       matchWriteLocks.delete(matchId);
     }
-  });
+  };
+  tracked = next.then(cleanup, cleanup);
   matchWriteLocks.set(matchId, tracked);
   return next;
 }

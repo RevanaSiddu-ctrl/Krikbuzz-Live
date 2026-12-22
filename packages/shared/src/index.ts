@@ -397,3 +397,19 @@ export interface LeaderboardEntryDto {
   exactHits: number;
   adjacentHits: number;
 }
+
+// ============================================================================
+// M5: Fan Chat & Moderation Contracts
+// ============================================================================
+
+export const sendChatMessageSchema = z
+  .object({
+    content: z
+      .string({ required_error: 'Message content is required' })
+      .trim()
+      .min(1, 'Message cannot be empty')
+      .max(500, 'Message must be 500 characters or fewer'),
+  })
+  .strip();
+
+export type SendChatMessageInput = z.infer<typeof sendChatMessageSchema>;

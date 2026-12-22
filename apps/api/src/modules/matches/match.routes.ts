@@ -1,7 +1,15 @@
 import { Router } from 'express';
-import { createPredictionSchema, recordBallSchema } from '@krikbuzz/shared';
+import {
+  createPredictionSchema,
+  recordBallSchema,
+  sendChatMessageSchema,
+} from '@krikbuzz/shared';
 import { authenticate, authorizeRole } from '../../middleware/auth.js';
 import { validateBody } from '../../middleware/validate.js';
+import {
+  handleGetChatMessages,
+  handlePostChatMessage,
+} from '../chat/chat.controller.js';
 import {
   handleCreatePrediction,
   handleGetLeaderboard,
@@ -34,3 +42,10 @@ matchRouter.post(
 );
 matchRouter.get('/:id/predictions/me', authenticate, handleGetMyPredictions);
 matchRouter.get('/:id/leaderboard', handleGetLeaderboard);
+matchRouter.get('/:id/chat', handleGetChatMessages);
+matchRouter.post(
+  '/:id/chat',
+  authenticate,
+  validateBody(sendChatMessageSchema),
+  handlePostChatMessage,
+);

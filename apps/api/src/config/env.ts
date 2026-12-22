@@ -41,6 +41,13 @@ const envSchema = z.object({
     .trim()
     .min(1)
     .default('Krikbuzz Live <onboarding@resend.dev>'),
+  GEMINI_API_KEY: optionalNonEmpty,
+  GEMINI_MODEL: z.string().trim().min(1).default('gemini-2.5-flash'),
+  AI_TIMEOUT_MS: z.coerce.number().int().min(500).max(30000).default(5000),
+  MODERATION_REQUIRE_AI: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
 });
 
 export type AppConfig = z.infer<typeof envSchema>;
