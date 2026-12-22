@@ -4,6 +4,8 @@ import { AuthProvider } from './context/AuthContext';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
 import { LandingPage } from './pages/LandingPage';
 import { LoginPage } from './pages/LoginPage';
+import { MatchDetailPage } from './pages/MatchDetailPage';
+import { MatchesPage } from './pages/MatchesPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { SignupPage } from './pages/SignupPage';
 import { VerifyEmailPage } from './pages/VerifyEmailPage';
@@ -11,10 +13,13 @@ import { VerifyPendingPage } from './pages/VerifyPendingPage';
 
 export function AppRoutes() {
   return (
-    <div className="min-h-screen bg-pitch-950 text-slate-100">
+    <div className="min-h-screen overflow-x-hidden bg-pitch-950 text-slate-100">
       <Navbar />
       <Routes>
-        <Route path="/" element={<LandingPage />} />
+        <Route path="/" element={<MatchesPage />} />
+        <Route path="/matches" element={<MatchesPage />} />
+        <Route path="/matches/:matchId" element={<MatchDetailPage />} />
+        <Route path="/account" element={<LandingPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/signup" element={<SignupPage />} />
         <Route path="/verify-pending" element={<VerifyPendingPage />} />

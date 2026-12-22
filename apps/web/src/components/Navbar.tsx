@@ -62,6 +62,17 @@ export function Navbar() {
 
         {/* Desktop Nav */}
         <nav className="hidden items-center gap-4 md:flex" aria-label="Primary navigation">
+          <Link
+            to="/matches"
+            className={`rounded-xl px-3.5 py-2 text-sm font-medium transition ${
+              location.pathname === '/' || location.pathname.startsWith('/matches')
+                ? 'bg-white/10 text-white'
+                : 'text-slate-300 hover:bg-white/5 hover:text-white'
+            }`}
+          >
+            Matches
+          </Link>
+
           <div
             className="flex items-center gap-2 rounded-full border border-white/10 bg-pitch-900 px-3 py-1.5 text-xs"
             title="Live backend /api/health status"
@@ -87,7 +98,11 @@ export function Navbar() {
 
           {user ? (
             <div className="flex items-center gap-3">
-              <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-pitch-900 px-3 py-1.5">
+              <Link
+                to="/account"
+                className="flex items-center gap-2 rounded-xl border border-white/10 bg-pitch-900 px-3 py-1.5 transition hover:border-emerald-400/40"
+                title="Open Account & RBAC Verification Console"
+              >
                 {user.role === 'admin' ? (
                   <ShieldCheck className="h-4 w-4 text-amber-400" />
                 ) : (
@@ -103,7 +118,7 @@ export function Navbar() {
                 >
                   {user.role}
                 </span>
-              </div>
+              </Link>
               <button
                 type="button"
                 onClick={logout}
@@ -151,6 +166,14 @@ export function Navbar() {
       {mobileMenuOpen && (
         <div className="border-t border-white/10 bg-pitch-900 px-4 py-4 md:hidden">
           <div className="flex flex-col gap-3">
+            <Link
+              to="/matches"
+              className="flex items-center justify-between rounded-xl border border-white/10 bg-pitch-950 px-3.5 py-2.5 text-sm font-medium text-white"
+            >
+              <span>Live Matches</span>
+              <span className="font-mono text-xs text-emerald-400">Browse →</span>
+            </Link>
+
             <div className="flex items-center justify-between rounded-xl border border-white/10 bg-pitch-950 px-3 py-2 text-xs">
               <span className="text-slate-400">Backend Health</span>
               <span className="flex items-center gap-2 font-mono text-slate-200">
@@ -169,7 +192,10 @@ export function Navbar() {
 
             {user ? (
               <>
-                <div className="flex items-center justify-between rounded-xl border border-white/10 bg-pitch-950 px-3 py-2.5">
+                <Link
+                  to="/account"
+                  className="flex items-center justify-between rounded-xl border border-white/10 bg-pitch-950 px-3 py-2.5"
+                >
                   <div>
                     <p className="text-sm font-semibold text-white">{user.name}</p>
                     <p className="text-xs text-slate-400">{user.email}</p>
@@ -183,7 +209,7 @@ export function Navbar() {
                   >
                     {user.role}
                   </span>
-                </div>
+                </Link>
                 <button
                   type="button"
                   onClick={logout}

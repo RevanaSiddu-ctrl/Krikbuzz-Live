@@ -1,9 +1,12 @@
 import type {
   ApiErrorResponse,
   AuthResponse,
+  BallEventDto,
   ForgotPasswordInput,
   HealthResponse,
   LoginInput,
+  MatchDetailDto,
+  MatchSummaryDto,
   MessageResponse,
   PublicUser,
   ResendVerificationInput,
@@ -156,6 +159,27 @@ export const apiClient = {
       '/api/admin/status',
       { method: 'GET' },
       token,
+    );
+  },
+
+  getMatches(): Promise<{ matches: MatchSummaryDto[] }> {
+    return requestJson<{ matches: MatchSummaryDto[] }>('/api/matches');
+  },
+
+  getMatch(matchId: string): Promise<{ match: MatchDetailDto }> {
+    return requestJson<{ match: MatchDetailDto }>(
+      `/api/matches/${encodeURIComponent(matchId)}`,
+    );
+  },
+
+  getMatchBalls(
+    matchId: string,
+    since = 0,
+  ): Promise<{ matchId: string; since: number; balls: BallEventDto[] }> {
+    return requestJson<{ matchId: string; since: number; balls: BallEventDto[] }>(
+      `/api/matches/${encodeURIComponent(matchId)}/balls?since=${encodeURIComponent(
+        String(since),
+      )}`,
     );
   },
 };

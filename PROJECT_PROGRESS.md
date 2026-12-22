@@ -8,7 +8,7 @@
 | **M4** | Over Predictions & Leaderboard | Completed & Tested | `68fbbe2` |
 | **M5** | Fan Chat & AI Moderation | Completed & Tested | `6a84660` |
 | **M6** | AI Commentary & Ask the Match | Completed & Tested | `97e2ed1` |
-| **M7** | Product Quality, Frontend Match Centre & Final Polish | Pending (Awaiting Approval) | — |
+| **M7** | Product Quality, Frontend Match Centre & Final Polish | In Progress (Match Listing & Live Feed Complete) | *(committed next)* |
 
 ---
 
@@ -47,9 +47,15 @@
 - Non-blocking asynchronous ball commentary (`apps/api/src/modules/ai/commentary.service.ts`) generating one concise line from actual ball data, persisting to `BallEvent.commentary`, broadcasting `type: "commentary"` over WS, and falling back deterministically on slow/failed AI calls without blocking the simulator
 - Grounded Ask the Match endpoint (`POST /api/matches/:id/ask`, `apps/api/src/modules/ai/askMatch.service.ts`) computing exact stats from stored DB records, blocking prompt injections & arbitrary SQL, refusing unknown players & unsupported topics, and post-validating any LLM response against stored facts
 
+## Implemented Features (Frontend Match Listing & Navigation)
+- Dynamic mobile-first Match Listing homepage (`/` and `/matches`, `apps/web/src/pages/MatchesPage.tsx` + `apps/web/src/components/MatchCard.tsx`) fetching from `GET /api/matches`
+- Dynamic match centre routing (`/matches/:matchId`, `apps/web/src/pages/MatchDetailPage.tsx`) using React Router `useParams()` without hardcoded match IDs
+- Live WebSocket streaming & reconnect replay (`apps/web/src/lib/ws.ts`, Vite `/ws` proxy in `apps/web/vite.config.ts`) with `seq` deduplication, loading/empty/error/not-found/connecting/disconnected states
+- Preserved M1 Auth & RBAC Verification Console at `/account`
+
 ## Tested Features
 - **M1 Backend (`apps/api/src/modules/auth/auth.test.ts`):** 16/16 passing
-- **M1 Frontend (`apps/web/src/App.test.tsx`):** 6/6 passing
+- **Frontend UI (`apps/web/src/App.test.tsx`):** 6/6 passing (dynamic match list, navigation without hardcoding, empty/API error retry, 404 match not found, WS live updates/dedup/reconnect, M1 signup/verify/RBAC)
 - **M2 Backend (`apps/api/src/modules/matches/match.test.ts`):** 4/4 passing
 - **M3 Backend (`apps/api/src/modules/realtime/realtime.test.ts`):** 5/5 passing (50-client WS benchmark: avg `2.60–5.16ms`, P95 `4–10ms`, max `5–12ms`, `0` missing, `0` duplicates)
 - **M4 Backend (`apps/api/src/modules/predictions/prediction.test.ts`):** 4/4 passing
