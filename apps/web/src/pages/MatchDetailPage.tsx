@@ -65,9 +65,13 @@ export function MatchDetailPage() {
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
   const refreshInFlightRef = useRef<boolean>(false);
+  const refreshQueuedRef = useRef<boolean>(false);
 
   const refreshMatchScorecard = useCallback(async (id: string) => {
-    if (refreshInFlightRef.current) return;
+    if (refreshInFlightRef.current) {
+      refreshQueuedRef.current = true;
+      return;
+    }
     refreshInFlightRef.current = true;
     try {
       const res = await apiClient.getMatch(id);
@@ -78,6 +82,10 @@ export function MatchDetailPage() {
       // Non-fatal background scorecard sync
     } finally {
       refreshInFlightRef.current = false;
+      if (refreshQueuedRef.current) {
+        refreshQueuedRef.current = false;
+        void refreshMatchScorecard(id);
+      }
     }
   }, []);
 
@@ -302,7 +310,8 @@ export function MatchDetailPage() {
     match.innings.find((inn) => inn.inningsNumber === match.currentInningsNumber) ??
     match.innings[match.innings.length - 1];
   const isLive = match.status.trim().toLowerCase() === 'live';
-  const orderedBallsNewestFirst = [...balls].reverse();
+  const currentCycleBalls = balls.filter((b) => b.cycle === match.currentCycle);
+  const orderedBallsNewestFirst = [...currentCycleBalls].reverse();
 
   return (
     <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-8">
@@ -547,7 +556,7 @@ export function MatchDetailPage() {
             </h2>
           </div>
           <span className="font-mono text-xs text-slate-400">
-            {balls.length} deliver{balls.length === 1 ? 'y' : 'ies'} loaded
+            {currentCycleBalls.length} deliver{currentCycleBalls.length === 1 ? 'y' : 'ies'} loaded
           </span>
         </div>
 

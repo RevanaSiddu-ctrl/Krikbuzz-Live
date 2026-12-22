@@ -187,17 +187,21 @@ export async function generateNextDemoBall(): Promise<void> {
   const match = await getMatchDetailById(DEMO_MATCH_ID);
   if (!match) return;
 
+  const isStartingNewCycle = match.status === 'completed';
+  const effectiveCycle = isStartingNewCycle
+    ? match.currentCycle + 1
+    : match.currentCycle;
+  const effectiveInnings = isStartingNewCycle ? 1 : match.currentInningsNumber;
+
   if (
-    match.currentCycle !== state.lastCycle ||
-    match.currentInningsNumber !== state.lastInnings
+    effectiveCycle !== state.lastCycle ||
+    effectiveInnings !== state.lastInnings
   ) {
-    resetInningsLineup(match.currentCycle, match.currentInningsNumber);
+    resetInningsLineup(effectiveCycle, effectiveInnings);
   }
 
-  const batters =
-    match.currentInningsNumber === 1 ? TEAM_A_BATTERS : TEAM_B_BATTERS;
-  const bowlers =
-    match.currentInningsNumber === 1 ? TEAM_B_BOWLERS : TEAM_A_BOWLERS;
+  const batters = effectiveInnings === 1 ? TEAM_A_BATTERS : TEAM_B_BATTERS;
+  const bowlers = effectiveInnings === 1 ? TEAM_B_BOWLERS : TEAM_A_BOWLERS;
 
   const batter = batters[state.strikerIdx] ?? batters[0]!;
   const nonStriker = batters[state.nonStrikerIdx] ?? batters[1]!;
