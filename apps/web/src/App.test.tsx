@@ -1009,4 +1009,122 @@ describe('Krikbuzz Live Auth Gating, Roles & Automatic Live Updates', () => {
       ).toBeInTheDocument();
     });
   });
+
+  it('hides completed matches on /matches behind a Show previous matches toggle', async () => {
+    localStorage.setItem('krikbuzz_live_token', 'fan-jwt');
+
+    vi.stubGlobal(
+      'fetch',
+      createFetchMock({
+        '/api/auth/me': () =>
+          new Response(
+            JSON.stringify({
+              user: {
+                id: 'fan-1',
+                email: 'fan@example.com',
+                name: 'Fan One',
+                role: 'fan',
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        '/api/matches': () =>
+          new Response(
+            JSON.stringify({
+              matches: [
+                makeSampleMatch(),
+                makeSampleMatch({
+                  id: 'demo-history-c1',
+                  title: 'England vs Pakistan — Krikbuzz Live T5',
+                  teamA: 'England',
+                  teamB: 'Pakistan',
+                  teamAShort: 'ENG',
+                  teamBShort: 'PAK',
+                  status: 'completed',
+                  resultText: 'Pakistan won by 8 wickets',
+                }),
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+      }),
+    );
+
+    const user = userEvent.setup();
+    renderAt('/matches');
+
+    await waitFor(() => {
+      expect(screen.getByText(/Live & Active Matches \(1\)/i)).toBeInTheDocument();
+      expect(screen.getByText(/India vs Australia/i)).toBeInTheDocument();
+    });
+
+    // Previous completed match is collapsed by default
+    expect(
+      screen.queryByText(/England vs Pakistan — Krikbuzz Live T5/i),
+    ).not.toBeInTheDocument();
+
+    const toggleBtn = screen.getByRole('button', {
+      name: /Show previous matches \(1\)/i,
+    });
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
+
+    await user.click(toggleBtn);
+    expect(
+      screen.getByText(/England vs Pakistan — Krikbuzz Live T5/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Hide previous matches \(1\)/i }),
+    ).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('paginates active matches initially to 6 cards and reveals more on Show more click', async () => {
+    localStorage.setItem('krikbuzz_live_token', 'fan-jwt');
+
+    const manyMatches = Array.from({ length: 8 }, (_, idx) =>
+      makeSampleMatch({
+        id: idx === 0 ? 'demo' : `m-${idx + 1}`,
+        title: `Series Match #${idx + 1}`,
+      }),
+    );
+
+    vi.stubGlobal(
+      'fetch',
+      createFetchMock({
+        '/api/auth/me': () =>
+          new Response(
+            JSON.stringify({
+              user: {
+                id: 'fan-1',
+                email: 'fan@example.com',
+                name: 'Fan One',
+                role: 'fan',
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        '/api/matches': () =>
+          new Response(
+            JSON.stringify({ matches: manyMatches, total: 8, hasMore: false }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+      }),
+    );
+
+    const user = userEvent.setup();
+    renderAt('/matches');
+
+    await waitFor(() => {
+      expect(screen.getByText(/Live & Active Matches \(8\)/i)).toBeInTheDocument();
+      expect(screen.getByText(/Series Match #1/i)).toBeInTheDocument();
+    });
+
+    expect(screen.getByText(/Series Match #6/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Series Match #7/i)).not.toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole('button', { name: /Show more live matches \(2 more\)/i }),
+    );
+    expect(screen.getByText(/Series Match #7/i)).toBeInTheDocument();
+    expect(screen.getByText(/Series Match #8/i)).toBeInTheDocument();
+  });
 });

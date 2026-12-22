@@ -177,8 +177,31 @@ export const apiClient = {
     );
   },
 
-  getMatches(): Promise<{ matches: MatchSummaryDto[] }> {
-    return requestJson<{ matches: MatchSummaryDto[] }>('/api/matches');
+  getMatches(params?: {
+    limit?: number;
+    offset?: number;
+    status?: string;
+    search?: string;
+  }): Promise<{
+    matches: MatchSummaryDto[];
+    total?: number;
+    limit?: number;
+    offset?: number;
+    hasMore?: boolean;
+  }> {
+    const query = new URLSearchParams();
+    if (params?.limit !== undefined) query.set('limit', String(params.limit));
+    if (params?.offset !== undefined) query.set('offset', String(params.offset));
+    if (params?.status) query.set('status', params.status);
+    if (params?.search) query.set('search', params.search);
+    const qs = query.toString();
+    return requestJson<{
+      matches: MatchSummaryDto[];
+      total?: number;
+      limit?: number;
+      offset?: number;
+      hasMore?: boolean;
+    }>(qs ? `/api/matches?${qs}` : '/api/matches');
   },
 
   getMatch(matchId: string): Promise<{ match: MatchDetailDto }> {

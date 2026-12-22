@@ -442,4 +442,41 @@ describe('M2 Live Feed, Cricket Scoring Engine & Match API', () => {
       teamB: 'Australia',
     });
   });
+
+  it('paginates large match catalogs via limit, offset, and search without full-table rendering', async () => {
+    for (let i = 1; i <= 12; i++) {
+      await createMatchRecord({
+        id: `bulk-m-${i}`,
+        title: `Qualifier Match ${i}`,
+        teamA: `TeamA-${i}`,
+        teamB: `TeamB-${i}`,
+        teamAShort: `A${i}`,
+        teamBShort: `B${i}`,
+        venue: i === 10 ? 'Special Eden Venue' : `Stadium ${i}`,
+        oversLimit: 5,
+      });
+    }
+
+    const page1 = await request(app).get('/api/matches?limit=5&offset=0');
+    expect(page1.status).toBe(200);
+    expect(page1.body.matches).toHaveLength(5);
+    expect(page1.body.matches[0].id).toBe('demo');
+    expect(page1.body.total).toBe(13);
+    expect(page1.body.hasMore).toBe(true);
+
+    const page2 = await request(app).get('/api/matches?limit=5&offset=5');
+    expect(page2.status).toBe(200);
+    expect(page2.body.matches).toHaveLength(5);
+    expect(page2.body.hasMore).toBe(true);
+
+    const page1Ids = new Set(page1.body.matches.map((m: { id: string }) => m.id));
+    for (const m of page2.body.matches as { id: string }[]) {
+      expect(page1Ids.has(m.id)).toBe(false);
+    }
+
+    const searchRes = await request(app).get('/api/matches?search=Special%20Eden');
+    expect(searchRes.status).toBe(200);
+    expect(searchRes.body.matches).toHaveLength(1);
+    expect(searchRes.body.matches[0].id).toBe('bulk-m-10');
+  });
 });

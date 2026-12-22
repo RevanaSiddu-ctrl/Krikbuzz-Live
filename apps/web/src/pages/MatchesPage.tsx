@@ -2,8 +2,12 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
+  ChevronDown,
+  ChevronUp,
+  History,
   Radio,
   RefreshCw,
+  Search,
   ShieldCheck,
   Tv,
   UserCheck,
@@ -14,55 +18,114 @@ import { useAuth } from '../context/AuthContext';
 import { ApiClientError, apiClient } from '../lib/api';
 import { buildMatchWsUrl } from '../lib/ws';
 
+const ACTIVE_PAGE_SIZE = 6;
+const PREVIOUS_PAGE_SIZE = 4;
+const SERVER_PAGE_LIMIT = 24;
+const MAX_BACKGROUND_LIVE_SOCKETS = 8;
+
 type MatchesLoadState =
   | { status: 'loading' }
   | { status: 'error'; message: string }
-  | { status: 'ready'; matches: MatchSummaryDto[] };
+  | {
+      status: 'ready';
+      matches: MatchSummaryDto[];
+      total: number;
+      hasMore: boolean;
+    };
 
 export function MatchesPage() {
   const { user } = useAuth();
   const [state, setState] = useState<MatchesLoadState>({ status: 'loading' });
   const [refreshing, setRefreshing] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [showPreviousMatches, setShowPreviousMatches] = useState(false);
+  const [visibleActiveCount, setVisibleActiveCount] = useState(ACTIVE_PAGE_SIZE);
+  const [visiblePreviousCount, setVisiblePreviousCount] = useState(PREVIOUS_PAGE_SIZE);
+  const [searchInput, setSearchInput] = useState('');
+  const [activeSearch, setActiveSearch] = useState('');
 
-  const fetchMatches = useCallback(async (isBackgroundRefresh = false) => {
-    if (isBackgroundRefresh) {
-      setRefreshing(true);
-    } else {
-      setState({ status: 'loading' });
-    }
+  const fetchMatches = useCallback(
+    async (isBackgroundRefresh = false, searchOverride?: string) => {
+      if (isBackgroundRefresh) {
+        setRefreshing(true);
+      } else {
+        setState({ status: 'loading' });
+      }
 
+      const queryText = (searchOverride ?? activeSearch).trim();
+      try {
+        const data = queryText
+          ? await apiClient.getMatches({
+              limit: SERVER_PAGE_LIMIT,
+              offset: 0,
+              search: queryText,
+            })
+          : await apiClient.getMatches();
+        setState({
+          status: 'ready',
+          matches: data.matches,
+          total: data.total ?? data.matches.length,
+          hasMore: data.hasMore ?? false,
+        });
+      } catch (err) {
+        const message =
+          err instanceof ApiClientError
+            ? err.message
+            : 'Failed to load matches from Krikbuzz Live API.';
+        setState({ status: 'error', message });
+      } finally {
+        setRefreshing(false);
+      }
+    },
+    [activeSearch],
+  );
+
+  const loadMoreMatches = useCallback(async () => {
+    if (state.status !== 'ready' || loadingMore || !state.hasMore) return;
+    setLoadingMore(true);
     try {
-      const data = await apiClient.getMatches();
-      setState({ status: 'ready', matches: data.matches });
-    } catch (err) {
-      const message =
-        err instanceof ApiClientError
-          ? err.message
-          : 'Failed to load matches from Krikbuzz Live API.';
-      setState({ status: 'error', message });
+      const data = await apiClient.getMatches({
+        limit: SERVER_PAGE_LIMIT,
+        offset: state.matches.length,
+        search: activeSearch.trim() || undefined,
+      });
+      setState((prev) => {
+        if (prev.status !== 'ready') return prev;
+        const seen = new Set(prev.matches.map((m) => m.id));
+        const appended = data.matches.filter((m) => !seen.has(m.id));
+        return {
+          status: 'ready',
+          matches: [...prev.matches, ...appended],
+          total: data.total ?? prev.total,
+          hasMore: data.hasMore ?? false,
+        };
+      });
+    } catch {
+      // Non-fatal pagination fetch failure
     } finally {
-      setRefreshing(false);
+      setLoadingMore(false);
     }
-  }, []);
+  }, [activeSearch, loadingMore, state]);
 
   useEffect(() => {
     void fetchMatches(false);
   }, [fetchMatches]);
 
-  // Subscribe to WebSocket updates for live matches so match cards update automatically
+  // Subscribe to WebSocket updates for a bounded number of live matches
   const liveMatchKey =
     state.status === 'ready'
       ? state.matches
           .filter((m) => m.status.trim().toLowerCase() === 'live')
+          .slice(0, MAX_BACKGROUND_LIVE_SOCKETS)
           .map((m) => `${m.id}:${m.lastSeq}`)
           .join('|')
       : '';
 
   useEffect(() => {
     if (state.status !== 'ready') return;
-    const liveMatches = state.matches.filter(
-      (m) => m.status.trim().toLowerCase() === 'live',
-    );
+    const liveMatches = state.matches
+      .filter((m) => m.status.trim().toLowerCase() === 'live')
+      .slice(0, MAX_BACKGROUND_LIVE_SOCKETS);
     if (liveMatches.length === 0) return;
 
     const sockets: WebSocket[] = [];
@@ -76,11 +139,34 @@ export function MatchesPage() {
         try {
           const msg = JSON.parse(String(event.data)) as ServerWsMessage;
           if (msg.type === 'ball') {
-            apiClient
-              .getMatches()
+            const refreshCall = activeSearch.trim()
+              ? apiClient.getMatches({
+                  limit: SERVER_PAGE_LIMIT,
+                  offset: 0,
+                  search: activeSearch.trim(),
+                })
+              : apiClient.getMatches();
+            refreshCall
               .then((res) => {
                 if (!disposed) {
-                  setState({ status: 'ready', matches: res.matches });
+                  setState((prev) => {
+                    if (prev.status !== 'ready' || prev.matches.length <= res.matches.length) {
+                      return {
+                        status: 'ready',
+                        matches: res.matches,
+                        total: res.total ?? res.matches.length,
+                        hasMore: res.hasMore ?? false,
+                      };
+                    }
+                    // Preserve already-paginated extra matches while updating page 0 live scores
+                    const refreshedById = new Map(res.matches.map((item) => [item.id, item]));
+                    const merged = prev.matches.map((item) => refreshedById.get(item.id) ?? item);
+                    return {
+                      ...prev,
+                      matches: merged,
+                      total: res.total ?? prev.total,
+                    };
+                  });
                 }
               })
               .catch(() => undefined);
@@ -97,12 +183,24 @@ export function MatchesPage() {
         ws.close();
       }
     };
-    // Intentionally keyed on live match IDs so sockets stay connected across live ball updates
+    // Intentionally keyed on bounded live match IDs so sockets stay connected across live balls
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.status, liveMatchKey ? liveMatchKey.split('|').map((s) => s.split(':')[0]).join(',') : '']);
+  }, [state.status, activeSearch, liveMatchKey ? liveMatchKey.split('|').map((s) => s.split(':')[0]).join(',') : '']);
 
   const matches = state.status === 'ready' ? state.matches : [];
-  const liveCount = matches.filter(
+  const totalCount = state.status === 'ready' ? state.total : 0;
+  const hasMoreFromServer = state.status === 'ready' ? state.hasMore : false;
+  const activeMatches = matches.filter((m) => {
+    const s = m.status.trim().toLowerCase();
+    return s !== 'completed' && s !== 'finished';
+  });
+  const completedMatches = matches.filter((m) => {
+    const s = m.status.trim().toLowerCase();
+    return s === 'completed' || s === 'finished';
+  });
+  const visibleActiveMatches = activeMatches.slice(0, visibleActiveCount);
+  const visibleCompletedMatches = completedMatches.slice(0, visiblePreviousCount);
+  const liveCount = activeMatches.filter(
     (m) => m.status.trim().toLowerCase() === 'live',
   ).length;
 
@@ -220,37 +318,176 @@ export function MatchesPage() {
               <Tv className="h-6 w-6" />
             </div>
             <h2 className="mt-4 font-display text-xl font-bold text-white">
-              No matches available right now
+              {activeSearch ? 'No matching fixtures' : 'No matches available right now'}
             </h2>
             <p className="mt-2 max-w-md text-sm text-slate-400">
-              There are currently no active or scheduled matches returned by the API.
+              {activeSearch
+                ? `No matches matched "${activeSearch}". Clear the filter to return to all matches.`
+                : 'There are currently no active or scheduled matches returned by the API.'}
             </p>
             <button
               type="button"
-              onClick={() => void fetchMatches(false)}
+              onClick={() => {
+                if (activeSearch) {
+                  setSearchInput('');
+                  setActiveSearch('');
+                  void fetchMatches(false, '');
+                } else {
+                  void fetchMatches(false);
+                }
+              }}
               className="mt-6 inline-flex items-center gap-2 rounded-xl border border-white/15 bg-pitch-850 px-5 py-2.5 text-sm font-medium text-white transition hover:border-emerald-400/50"
             >
               <RefreshCw className="h-4 w-4 text-emerald-400" />
-              Check again
+              {activeSearch ? 'Clear filter' : 'Check again'}
             </button>
           </div>
         )}
 
         {state.status === 'ready' && state.matches.length > 0 && (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="font-display text-lg font-bold text-white sm:text-xl">
-                All Matches ({state.matches.length})
-              </h2>
-              <span className="font-mono text-xs text-slate-400">
-                Click any match card to open live stream
-              </span>
+          <div className="space-y-6">
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-display text-lg font-bold text-white sm:text-xl">
+                    Live &amp; Active Matches ({activeMatches.length})
+                  </h2>
+                  <p className="font-mono text-xs text-slate-400">
+                    Click any match card to open the live match centre
+                    {totalCount > matches.length
+                      ? ` · Showing ${matches.length} of ${totalCount} matches`
+                      : ''}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {(totalCount > 4 || activeSearch.length > 0) && (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        setVisibleActiveCount(ACTIVE_PAGE_SIZE);
+                        setVisiblePreviousCount(PREVIOUS_PAGE_SIZE);
+                        setActiveSearch(searchInput.trim());
+                        void fetchMatches(false, searchInput.trim());
+                      }}
+                      className="flex items-center gap-1.5"
+                    >
+                      <div className="relative">
+                        <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                        <input
+                          type="search"
+                          value={searchInput}
+                          onChange={(e) => setSearchInput(e.target.value)}
+                          placeholder="Filter team or venue..."
+                          aria-label="Filter matches"
+                          className="w-44 rounded-lg border border-slate-700/80 bg-pitch-900 py-1.5 pl-8 pr-2.5 text-xs text-white placeholder-slate-500 focus:border-emerald-400 focus:outline-none sm:w-52"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        className="rounded-lg border border-slate-700/80 bg-pitch-850 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:border-slate-600"
+                      >
+                        Find
+                      </button>
+                    </form>
+                  )}
+
+                  {completedMatches.length > 0 && (
+                    <button
+                      type="button"
+                      aria-expanded={showPreviousMatches}
+                      onClick={() => setShowPreviousMatches((prev) => !prev)}
+                      className="inline-flex items-center gap-2 rounded-lg border border-slate-700/80 bg-pitch-900 px-3.5 py-2 text-xs font-semibold text-slate-200 transition hover:border-slate-600 hover:bg-pitch-850"
+                    >
+                      <History className="h-3.5 w-3.5 text-slate-400" />
+                      {showPreviousMatches
+                        ? `Hide previous matches (${completedMatches.length})`
+                        : `Show previous matches (${completedMatches.length})`}
+                      {showPreviousMatches ? (
+                        <ChevronUp className="h-3.5 w-3.5 text-slate-400" />
+                      ) : (
+                        <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+                      )}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {visibleActiveMatches.length > 0 ? (
+                <>
+                  <div className="grid gap-5 md:grid-cols-2">
+                    {visibleActiveMatches.map((match) => (
+                      <MatchCard key={match.id} match={match} />
+                    ))}
+                  </div>
+                  {activeMatches.length > visibleActiveMatches.length && (
+                    <div className="flex justify-center pt-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setVisibleActiveCount((prev) => prev + ACTIVE_PAGE_SIZE)
+                        }
+                        className="rounded-lg border border-slate-700/80 bg-pitch-900 px-4 py-2 text-xs font-semibold text-slate-200 transition hover:border-slate-600 hover:bg-pitch-850"
+                      >
+                        Show more live matches (
+                        {activeMatches.length - visibleActiveMatches.length} more)
+                      </button>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="broadcast-card px-5 py-8 text-center text-sm text-slate-400">
+                  No live matches running right now. Use &ldquo;Show previous matches&rdquo; to view completed results.
+                </div>
+              )}
             </div>
-            <div className="grid gap-5 md:grid-cols-2">
-              {state.matches.map((match) => (
-                <MatchCard key={match.id} match={match} />
-              ))}
-            </div>
+
+            {showPreviousMatches && completedMatches.length > 0 && (
+              <div className="space-y-4 border-t border-slate-800/80 pt-6">
+                <h3 className="font-display text-base font-semibold text-slate-200">
+                  Previous Matches ({completedMatches.length})
+                </h3>
+                <div className="grid gap-5 md:grid-cols-2">
+                  {visibleCompletedMatches.map((match) => (
+                    <MatchCard key={match.id} match={match} />
+                  ))}
+                </div>
+                {completedMatches.length > visibleCompletedMatches.length && (
+                  <div className="flex justify-center pt-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setVisiblePreviousCount((prev) => prev + PREVIOUS_PAGE_SIZE)
+                      }
+                      className="rounded-lg border border-slate-700/80 bg-pitch-900 px-4 py-2 text-xs font-semibold text-slate-200 transition hover:border-slate-600 hover:bg-pitch-850"
+                    >
+                      Show more previous matches (
+                      {completedMatches.length - visibleCompletedMatches.length} more)
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {hasMoreFromServer && (
+              <div className="flex justify-center border-t border-slate-800/80 pt-4">
+                <button
+                  type="button"
+                  disabled={loadingMore}
+                  onClick={() => void loadMoreMatches()}
+                  className="inline-flex items-center gap-2 rounded-lg border border-slate-700/80 bg-pitch-900 px-4 py-2 text-xs font-semibold text-slate-200 transition hover:border-slate-600 hover:bg-pitch-850 disabled:opacity-60"
+                >
+                  {loadingMore ? (
+                    <>
+                      <RefreshCw className="h-3.5 w-3.5 animate-spin text-emerald-400" />
+                      Loading older matches...
+                    </>
+                  ) : (
+                    `Load more matches (${totalCount - matches.length} remaining on server)`
+                  )}
+                </button>
+              </div>
+            )}
           </div>
         )}
       </section>

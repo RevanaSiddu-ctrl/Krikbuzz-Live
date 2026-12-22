@@ -1,7 +1,6 @@
 import type {
   BallEventDto,
   MatchDetailDto,
-  MatchSummaryDto,
   RecordBallInput,
 } from '@krikbuzz/shared';
 import { NotFoundError } from '../../utils/errors.js';
@@ -13,6 +12,8 @@ import {
   getMatchDetailById,
   listAllMatches,
   recordDeliveryTransaction,
+  type ListMatchesOptions,
+  type ListMatchesResult,
   type RecordedBallOutcome,
 } from './match.repository.js';
 
@@ -28,8 +29,10 @@ export function subscribeBallEvents(listener: BallEventListener): () => void {
   };
 }
 
-export async function getMatches(): Promise<MatchSummaryDto[]> {
-  return listAllMatches();
+export async function getMatches(
+  options?: ListMatchesOptions,
+): Promise<ListMatchesResult> {
+  return listAllMatches(options);
 }
 
 export async function getMatchById(matchId: string): Promise<MatchDetailDto> {

@@ -10,13 +10,30 @@ import {
 import { simulateMatchDelivery } from '../realtime/demoSimulator.js';
 
 export async function handleListMatches(
-  _req: Request,
+  req: Request,
   res: Response,
   next: NextFunction,
 ): Promise<void> {
   try {
-    const matches = await getMatches();
-    res.status(200).json({ matches });
+    const rawLimit = req.query.limit !== undefined ? Number(req.query.limit) : undefined;
+    const rawOffset =
+      req.query.offset !== undefined ? Number(req.query.offset) : undefined;
+    const rawStatus =
+      typeof req.query.status === 'string' ? req.query.status.trim().toLowerCase() : '';
+    const status =
+      rawStatus === 'live' || rawStatus === 'completed' || rawStatus === 'upcoming'
+        ? rawStatus
+        : undefined;
+    const search =
+      typeof req.query.search === 'string' ? req.query.search.trim() : undefined;
+
+    const result = await getMatches({
+      limit: Number.isFinite(rawLimit) ? rawLimit : undefined,
+      offset: Number.isFinite(rawOffset) ? rawOffset : undefined,
+      status,
+      search: search || undefined,
+    });
+    res.status(200).json(result);
   } catch (err) {
     next(err);
   }

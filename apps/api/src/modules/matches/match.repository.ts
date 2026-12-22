@@ -226,26 +226,93 @@ async function buildMatchSummary(matchId: string): Promise<MatchSummaryDto | nul
   };
 }
 
-export async function listAllMatches(): Promise<MatchSummaryDto[]> {
+export interface ListMatchesOptions {
+  limit?: number;
+  offset?: number;
+  status?: 'live' | 'completed' | 'upcoming';
+  search?: string;
+}
+
+export interface ListMatchesResult {
+  matches: MatchSummaryDto[];
+  total: number;
+  limit: number;
+  offset: number;
+  hasMore: boolean;
+}
+
+/**
+ * Lists matches using DB-level filtering and bounded pagination (default 24, max 50)
+ * so large match catalogs (1,000+ matches) never trigger full-table scorecard scans.
+ */
+export async function listAllMatches(
+  options: ListMatchesOptions = {},
+): Promise<ListMatchesResult> {
   await ensureDemoMatch();
-  const rows = await prisma.match.findMany({
-    orderBy: [{ status: 'desc' }, { createdAt: 'desc' }],
+
+  const limit = Math.min(Math.max(1, Math.trunc(options.limit ?? 24)), 50);
+  const offset = Math.max(0, Math.trunc(options.offset ?? 0));
+  const search = options.search?.trim();
+
+  const where = {
+    ...(options.status ? { status: options.status } : {}),
+    ...(search
+      ? {
+          OR: [
+            { id: { contains: search } },
+            { title: { contains: search } },
+            { teamA: { contains: search } },
+            { teamB: { contains: search } },
+            { venue: { contains: search } },
+          ],
+        }
+      : {}),
+  };
+
+  const total = await prisma.match.count({ where });
+  const demoMatchesFilter = await prisma.match.findFirst({
+    where: { ...where, id: DEMO_MATCH_ID },
     select: { id: true },
   });
+  const hasDemo = demoMatchesFilter !== null;
 
-  // Always place the primary live `demo` match first, followed by remaining matches
-  rows.sort((a, b) => {
-    if (a.id === DEMO_MATCH_ID) return -1;
-    if (b.id === DEMO_MATCH_ID) return 1;
-    return 0;
-  });
-
-  const results: MatchSummaryDto[] = [];
-  for (const row of rows) {
-    const summary = await buildMatchSummary(row.id);
-    if (summary) results.push(summary);
+  const selectedIds: string[] = [];
+  if (offset === 0) {
+    if (hasDemo) {
+      selectedIds.push(DEMO_MATCH_ID);
+    }
+    const remainingTake = Math.max(0, limit - selectedIds.length);
+    if (remainingTake > 0) {
+      const otherRows = await prisma.match.findMany({
+        where: { ...where, id: { not: DEMO_MATCH_ID } },
+        orderBy: [{ status: 'desc' }, { createdAt: 'desc' }],
+        take: remainingTake,
+        select: { id: true },
+      });
+      for (const r of otherRows) selectedIds.push(r.id);
+    }
+  } else {
+    const adjustedSkip = Math.max(0, offset - (hasDemo ? 1 : 0));
+    const otherRows = await prisma.match.findMany({
+      where: { ...where, id: { not: DEMO_MATCH_ID } },
+      orderBy: [{ status: 'desc' }, { createdAt: 'desc' }],
+      skip: adjustedSkip,
+      take: limit,
+      select: { id: true },
+    });
+    for (const r of otherRows) selectedIds.push(r.id);
   }
-  return results;
+
+  const summaries = await Promise.all(selectedIds.map((id) => buildMatchSummary(id)));
+  const matches = summaries.filter((m): m is MatchSummaryDto => m !== null);
+
+  return {
+    matches,
+    total,
+    limit,
+    offset,
+    hasMore: offset + matches.length < total,
+  };
 }
 
 export async function getMatchDetailById(
