@@ -1,7 +1,7 @@
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BallEventDto, MatchDetailDto, MatchSummaryDto } from '@krikbuzz/shared';
 import { AppRoutes } from './App';
 import { AuthProvider } from './context/AuthContext';
@@ -206,6 +206,13 @@ function createFetchMock(
 }
 
 describe('Krikbuzz Live Auth Gating, Roles & Automatic Live Updates', () => {
+  beforeAll(async () => {
+    await Promise.all([
+      import('./pages/MatchDetailPage'),
+      import('./pages/AdminPage'),
+    ]);
+  }, 20000);
+
   beforeEach(() => {
     vi.restoreAllMocks();
     localStorage.clear();
@@ -343,10 +350,13 @@ describe('Krikbuzz Live Auth Gating, Roles & Automatic Live Updates', () => {
     );
 
     renderAt('/admin');
-    await waitFor(() => {
-      expect(screen.getByText(/Match Administration/i)).toBeInTheDocument();
-      expect(screen.getByText(/Record Official Delivery/i)).toBeInTheDocument();
-    });
+    await waitFor(
+      () => {
+        expect(screen.getByText(/Match Administration/i)).toBeInTheDocument();
+        expect(screen.getByText(/Record Official Delivery/i)).toBeInTheDocument();
+      },
+      { timeout: 5000 },
+    );
   });
 
   it('updates scoreboard, overs, commentary, and chat automatically via WebSocket and handles reconnect replay without duplicates', async () => {
@@ -581,7 +591,7 @@ describe('Krikbuzz Live Auth Gating, Roles & Automatic Live Updates', () => {
     const user = userEvent.setup();
     renderAt('/signup');
 
-    await user.type(screen.getByLabelText(/Full name/i), 'New Fan');
+    await user.type(await screen.findByLabelText(/Full name/i), 'New Fan');
     await user.type(screen.getByLabelText(/Email address/i), 'newfan@example.com');
     await user.type(screen.getByLabelText(/^Password$/i), 'Password123!');
     await user.type(screen.getByLabelText(/^Confirm password$/i), 'Password123!');
@@ -589,6 +599,414 @@ describe('Krikbuzz Live Auth Gating, Roles & Automatic Live Updates', () => {
 
     await waitFor(() => {
       expect(screen.getByText(/Verify your email address/i)).toBeInTheDocument();
+    });
+  });
+
+  it('supports over predictions, locked over 409 feedback, and leaderboard updates via WebSocket', async () => {
+    localStorage.setItem('krikbuzz_live_token', 'fan-jwt');
+
+    const demoDetail: MatchDetailDto = {
+      ...makeSampleMatch(),
+      recentBalls: [makeBall(1, 6), makeBall(2, 4)],
+    };
+
+    let leaderboardCalls = 0;
+    let myPredCalls = 0;
+    let postPredCalls = 0;
+
+    vi.stubGlobal(
+      'fetch',
+      createFetchMock({
+        '/api/auth/me': () =>
+          new Response(
+            JSON.stringify({
+              user: {
+                id: 'fan-1',
+                email: 'fan@example.com',
+                name: 'Fan One',
+                role: 'fan',
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        '/api/matches/demo': () =>
+          new Response(JSON.stringify({ match: demoDetail }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        '/api/matches/demo/balls': () =>
+          new Response(
+            JSON.stringify({
+              matchId: 'demo',
+              since: 0,
+              balls: [makeBall(1, 6), makeBall(2, 4)],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        '/api/matches/demo/predictions': () => {
+          postPredCalls += 1;
+          if (postPredCalls === 1) {
+            return new Response(
+              JSON.stringify({
+                prediction: {
+                  id: 'pred-1',
+                  matchId: 'demo',
+                  userId: 'fan-1',
+                  inningsNumber: 1,
+                  overNumber: 2,
+                  bucket: '6-10',
+                  actualRuns: null,
+                  actualBucket: null,
+                  pointsAwarded: null,
+                  createdAt: new Date().toISOString(),
+                },
+              }),
+              { status: 201, headers: { 'Content-Type': 'application/json' } },
+            );
+          }
+          return new Response(
+            JSON.stringify({
+              error: {
+                code: 'OVER_LOCKED',
+                message: 'Over 1 has already started and is locked for predictions.',
+              },
+            }),
+            { status: 409, headers: { 'Content-Type': 'application/json' } },
+          );
+        },
+        '/api/matches/demo/predictions/me': () => {
+          myPredCalls += 1;
+          return new Response(
+            JSON.stringify({
+              matchId: 'demo',
+              predictions:
+                myPredCalls === 1
+                  ? []
+                  : [
+                      {
+                        id: 'pred-1',
+                        matchId: 'demo',
+                        userId: 'fan-1',
+                        inningsNumber: 1,
+                        overNumber: 2,
+                        bucket: '6-10',
+                        actualRuns: leaderboardCalls > 2 ? 8 : null,
+                        actualBucket: leaderboardCalls > 2 ? '6-10' : null,
+                        pointsAwarded: leaderboardCalls > 2 ? 10 : null,
+                        createdAt: new Date().toISOString(),
+                      },
+                    ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        },
+        '/api/matches/demo/leaderboard': () => {
+          leaderboardCalls += 1;
+          return new Response(
+            JSON.stringify({
+              matchId: 'demo',
+              leaderboard:
+                leaderboardCalls <= 2
+                  ? []
+                  : [
+                      {
+                        rank: 1,
+                        userId: 'fan-1',
+                        userName: 'Fan One',
+                        totalPoints: 10,
+                        predictionsCount: 1,
+                        correctCount: 1,
+                      },
+                    ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        },
+      }),
+    );
+
+    const user = userEvent.setup();
+    renderAt('/matches/demo');
+
+    await waitFor(() => {
+      expect(screen.getByTestId('live-score')).toHaveTextContent('10/0');
+    });
+
+    await user.click(screen.getByRole('button', { name: /Predict/i }));
+    await user.click(screen.getByRole('button', { name: /6-10 runs/i }));
+    await user.click(screen.getByRole('button', { name: /Lock Over Prediction/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Locked 6-10 for Inn 1 Over 2\./i)).toBeInTheDocument();
+      expect(screen.getByText(/Inn 1 Ov 2:/i)).toBeInTheDocument();
+    });
+
+    // Selecting already-started over 1 surfaces lock warning and backend 409 error
+    const overInput = screen.getByLabelText(/Over Number/i);
+    await user.clear(overInput);
+    await user.type(overInput, '1');
+    await user.click(screen.getByRole('button', { name: /Lock Over Prediction/i }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Over 1 has already started and is locked for predictions\./i),
+      ).toBeInTheDocument();
+    });
+
+    // WebSocket leaderboard update refreshes scored leaderboard automatically
+    const ws = MockWebSocket.instances[0]!;
+    act(() => {
+      ws.triggerOpen();
+      ws.triggerMessage({
+        type: 'leaderboard_updated',
+        matchId: 'demo',
+        inningsNumber: 1,
+        overNumber: 2,
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText(/^10\s*pts$/i)).toBeInTheDocument();
+      expect(screen.getByText(/\+10 Exact/i)).toBeInTheDocument();
+    });
+  });
+
+  it('handles fan chat validation, 422 moderation block, and 429 rate-limit feedback', async () => {
+    localStorage.setItem('krikbuzz_live_token', 'fan-jwt');
+
+    const demoDetail: MatchDetailDto = {
+      ...makeSampleMatch(),
+      recentBalls: [makeBall(1, 6), makeBall(2, 4)],
+    };
+
+    let chatPostCount = 0;
+
+    vi.stubGlobal(
+      'fetch',
+      createFetchMock({
+        '/api/auth/me': () =>
+          new Response(
+            JSON.stringify({
+              user: {
+                id: 'fan-1',
+                email: 'fan@example.com',
+                name: 'Fan One',
+                role: 'fan',
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        '/api/matches/demo': () =>
+          new Response(JSON.stringify({ match: demoDetail }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        '/api/matches/demo/balls': () =>
+          new Response(
+            JSON.stringify({
+              matchId: 'demo',
+              since: 0,
+              balls: [makeBall(1, 6), makeBall(2, 4)],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        '/api/matches/demo/chat': (init) => {
+          if (init?.method !== 'POST') {
+            return new Response(JSON.stringify({ matchId: 'demo', messages: [] }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            });
+          }
+          chatPostCount += 1;
+          if (chatPostCount === 1) {
+            return new Response(
+              JSON.stringify({
+                message: {
+                  id: 'c-1',
+                  matchId: 'demo',
+                  userId: 'fan-1',
+                  userName: 'Fan One',
+                  userRole: 'fan',
+                  content: 'Great shot!',
+                  createdAt: new Date().toISOString(),
+                },
+              }),
+              { status: 201, headers: { 'Content-Type': 'application/json' } },
+            );
+          }
+          if (chatPostCount === 2) {
+            return new Response(
+              JSON.stringify({
+                error: {
+                  code: 'MODERATION_BLOCKED',
+                  message: 'Message blocked by AI moderation.',
+                },
+              }),
+              { status: 422, headers: { 'Content-Type': 'application/json' } },
+            );
+          }
+          return new Response(
+            JSON.stringify({
+              error: {
+                code: 'RATE_LIMITED',
+                message: 'Rate limit exceeded: max 5 messages per 10 seconds.',
+              },
+            }),
+            { status: 429, headers: { 'Content-Type': 'application/json' } },
+          );
+        },
+      }),
+    );
+
+    const user = userEvent.setup();
+    renderAt('/matches/demo');
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Fan chat message/i)).toBeInTheDocument();
+    });
+
+    const input = screen.getByLabelText(/Fan chat message/i);
+    const sendBtn = screen.getByRole('button', { name: /Send chat message/i });
+
+    await user.type(input, 'Great shot!');
+    await user.click(sendBtn);
+
+    await waitFor(() => {
+      expect(screen.getByText('Great shot!')).toBeInTheDocument();
+      expect(screen.getByText('0 / 500')).toBeInTheDocument();
+    });
+
+    // Over 500 characters blocked client-side before API call
+    fireEvent.change(input, { target: { value: 'x'.repeat(501) } });
+    expect(screen.getByText('501 / 500')).toBeInTheDocument();
+    await user.click(sendBtn);
+    expect(
+      screen.getByText(/Message must be 500 characters or fewer\./i),
+    ).toBeInTheDocument();
+    expect(chatPostCount).toBe(1);
+
+    // Clear and send abusive message -> 422
+    await user.clear(input);
+    await user.type(input, 'abusive message');
+    await user.click(sendBtn);
+    await waitFor(() => {
+      expect(screen.getByText(/Message blocked by AI moderation\./i)).toBeInTheDocument();
+    });
+
+    // Send another message -> 429
+    await user.clear(input);
+    await user.type(input, 'spam spam');
+    await user.click(sendBtn);
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Rate limit exceeded: max 5 messages per 10 seconds\./i),
+      ).toBeInTheDocument();
+    });
+  });
+
+  it('supports Ask the Match quick chips, grounded answers, refusals, and error alerts', async () => {
+    localStorage.setItem('krikbuzz_live_token', 'fan-jwt');
+
+    const demoDetail: MatchDetailDto = {
+      ...makeSampleMatch(),
+      recentBalls: [makeBall(1, 6), makeBall(2, 4)],
+    };
+
+    vi.stubGlobal(
+      'fetch',
+      createFetchMock({
+        '/api/auth/me': () =>
+          new Response(
+            JSON.stringify({
+              user: {
+                id: 'fan-1',
+                email: 'fan@example.com',
+                name: 'Fan One',
+                role: 'fan',
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        '/api/matches/demo': () =>
+          new Response(JSON.stringify({ match: demoDetail }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        '/api/matches/demo/balls': () =>
+          new Response(
+            JSON.stringify({
+              matchId: 'demo',
+              since: 0,
+              balls: [makeBall(1, 6), makeBall(2, 4)],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        '/api/matches/demo/ask': (init) => {
+          const parsed = JSON.parse(String(init?.body ?? '{}')) as { question?: string };
+          if (parsed.question === 'Who is the top scorer?') {
+            return new Response(
+              JSON.stringify({
+                answer: 'Rohit Sharma is the top scorer with 10 runs off 2 balls.',
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            );
+          }
+          if (parsed.question?.includes('weather')) {
+            return new Response(
+              JSON.stringify({
+                answer: 'I can only answer questions using stored match data.',
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            );
+          }
+          return new Response(
+            JSON.stringify({
+              error: {
+                code: 'AI_UNAVAILABLE',
+                message: 'Match assistant temporarily unavailable.',
+              },
+            }),
+            { status: 503, headers: { 'Content-Type': 'application/json' } },
+          );
+        },
+      }),
+    );
+
+    const user = userEvent.setup();
+    renderAt('/matches/demo');
+
+    await waitFor(() => {
+      expect(screen.getByTestId('live-score')).toHaveTextContent('10/0');
+    });
+
+    await user.click(screen.getByRole('button', { name: /Ask AI/i }));
+    await user.click(screen.getByRole('button', { name: 'Who is the top scorer?' }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Rohit Sharma is the top scorer with 10 runs off 2 balls\./i),
+      ).toBeInTheDocument();
+    });
+
+    const askInput = screen.getByLabelText(/Ask the Match question/i);
+    await user.clear(askInput);
+    await user.type(askInput, 'What is the weather tomorrow?');
+    await user.click(screen.getByRole('button', { name: /^Ask$/i }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/I can only answer questions using stored match data\./i),
+      ).toBeInTheDocument();
+    });
+
+    await user.clear(askInput);
+    await user.type(askInput, 'Trigger outage');
+    await user.click(screen.getByRole('button', { name: /^Ask$/i }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Match assistant temporarily unavailable\./i),
+      ).toBeInTheDocument();
     });
   });
 });
