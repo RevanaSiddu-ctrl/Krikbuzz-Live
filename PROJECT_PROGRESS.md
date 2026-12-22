@@ -2,9 +2,9 @@
 
 | Milestone | Scope | Status | Commit Hash |
 | :--- | :--- | :--- | :--- |
-| **M1** | Authentication, Google OAuth, Email Verification, Password Reset & RBAC | Completed & Tested | `ead20fa`, `a570328` |
-| **M2** | Live Feed, Cricket Data Model & Demo Ball Engine | In Progress | — |
-| **M3** | Real-Time WebSocket Broadcast, Replay & Simulator Loop | Pending | — |
+| **M1** | Authentication, Google OAuth, Email Verification, Password Reset & RBAC | Completed & Tested | `ead20fa`, `a570328`, `08328bc` |
+| **M2** | Live Feed, Cricket Data Model & Demo Ball Engine | Completed & Tested | *(committed next)* |
+| **M3** | Real-Time WebSocket Broadcast, Replay & Simulator Loop | In Progress | — |
 | **M4** | Over Predictions & Leaderboard | Pending | — |
 | **M5** | Fan Chat & AI Moderation | Pending | — |
 | **M6** | AI Commentary & Ask the Match | Pending | — |
@@ -20,9 +20,16 @@
 - Server-enforced RBAC (`fan` vs `admin`) with local CLI admin bootstrap (`pnpm seed:admin`)
 - Auth UI pages (Landing/Console, Login, Signup, Verify Pending, Verify Email, Forgot Password, Reset Password)
 
+## Implemented Features (M2)
+- Persistent `Match`, `Innings`, and `BallEvent` models with unique per-match `seq` (`@@unique([matchId, seq])`) and per-match write serialization (`apps/api/src/modules/matches/`)
+- Derived scorecard engine (`apps/api/src/modules/matches/scorecard.ts`) computing runs, wickets, extras (wides, no-balls, byes, leg-byes), legal-ball overs, run rate, batting card, and bowling card directly from stored balls
+- Automatic innings 1 → innings 2 transition with target calculation and match completion result text
+- Auto-provisioned `demo` match (`GET /api/matches`, `GET /api/matches/:id`, `GET /api/matches/:id/balls?since=<seq>`, admin `POST /api/matches/:id/balls`)
+
 ## Tested Features
 - **M1 Backend (`apps/api/src/modules/auth/auth.test.ts`):** 16/16 passing
 - **M1 Frontend (`apps/web/src/App.test.tsx`):** 6/6 passing
+- **M2 Backend (`apps/api/src/modules/matches/match.test.ts`):** 4/4 passing (normal, dot, 4/6 boundaries, wickets, wides, no-balls, byes, leg-byes, over & innings transitions, concurrent `seq` uniqueness, `since` replay, derived scorecard)
 
 ## Remaining Features
 - M2–M6 backend milestones (currently executing)

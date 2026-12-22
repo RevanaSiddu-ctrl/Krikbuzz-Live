@@ -1,0 +1,63 @@
+import type {
+  BallEventDto,
+  MatchDetailDto,
+  MatchSummaryDto,
+  RecordBallInput,
+} from '@krikbuzz/shared';
+import { NotFoundError } from '../../utils/errors.js';
+import {
+  getMatchBallsSince,
+  getMatchDetailById,
+  listAllMatches,
+  recordDeliveryTransaction,
+  type RecordedBallOutcome,
+} from './match.repository.js';
+
+export type BallEventListener = (outcome: RecordedBallOutcome) => void;
+
+const ballListeners = new Set<BallEventListener>();
+
+export function subscribeBallEvents(listener: BallEventListener): () => void {
+  ballListeners.add(listener);
+  return () => {
+    ballListeners.delete(listener);
+  };
+}
+
+export async function getMatches(): Promise<MatchSummaryDto[]> {
+  return listAllMatches();
+}
+
+export async function getMatchById(matchId: string): Promise<MatchDetailDto> {
+  const match = await getMatchDetailById(matchId);
+  if (!match) {
+    throw new NotFoundError(`Match '${matchId}' not found`);
+  }
+  return match;
+}
+
+export async function getBallsSince(
+  matchId: string,
+  sinceSeq: number,
+): Promise<BallEventDto[]> {
+  return getMatchBallsSince(matchId, sinceSeq);
+}
+
+export async function recordBall(
+  matchId: string,
+  input: RecordBallInput,
+  options: { loopOnComplete?: boolean } = {},
+): Promise<RecordedBallOutcome> {
+  const outcome = await recordDeliveryTransaction(matchId, input, options);
+  for (const listener of ballListeners) {
+    try {
+      listener(outcome);
+    } catch (err) {
+      console.error(
+        '[krikbuzz-match] Ball listener error:',
+        err instanceof Error ? err.message : err,
+      );
+    }
+  }
+  return outcome;
+}

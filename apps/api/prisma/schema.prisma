@@ -24,6 +24,84 @@ model User {
   @@map("users")
 }
 
+model Match {
+  id                   String   @id
+  title                String
+  format               String   @default("T20")
+  teamA                String   @map("team_a")
+  teamB                String   @map("team_b")
+  teamAShort           String   @map("team_a_short")
+  teamBShort           String   @map("team_b_short")
+  venue                String
+  oversLimit           Int      @default(20) @map("overs_limit")
+  status               String   @default("live")
+  currentInningsNumber Int      @default(1) @map("current_innings_number")
+  currentCycle         Int      @default(1) @map("current_cycle")
+  lastSeq              Int      @default(0) @map("last_seq")
+  resultText           String?  @map("result_text")
+  createdAt            DateTime @default(now()) @map("created_at")
+  updatedAt            DateTime @updatedAt @map("updated_at")
+
+  innings Innings[]
+  balls   BallEvent[]
+
+  @@map("matches")
+}
+
+model Innings {
+  id            String   @id @default(cuid())
+  matchId       String   @map("match_id")
+  cycle         Int      @default(1)
+  inningsNumber Int      @map("innings_number")
+  battingTeam   String   @map("batting_team")
+  bowlingTeam   String   @map("bowling_team")
+  status        String   @default("live")
+  targetRuns    Int?     @map("target_runs")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  match Match       @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  balls BallEvent[]
+
+  @@unique([matchId, cycle, inningsNumber])
+  @@index([matchId, status])
+  @@map("innings")
+}
+
+model BallEvent {
+  id              String   @id @default(cuid())
+  matchId         String   @map("match_id")
+  inningsId       String   @map("innings_id")
+  cycle           Int      @default(1)
+  inningsNumber   Int      @map("innings_number")
+  seq             Int
+  overNumber      Int      @map("over_number")
+  ballInOver      Int      @map("ball_in_over")
+  overDisplay     String   @map("over_display")
+  batter          String
+  nonStriker      String   @map("non_striker")
+  bowler          String
+  runsOffBat      Int      @default(0) @map("runs_off_bat")
+  extras          Int      @default(0)
+  extraType       String   @default("none") @map("extra_type")
+  totalRuns       Int      @default(0) @map("total_runs")
+  isLegal         Boolean  @default(true) @map("is_legal")
+  isBoundary      Boolean  @default(false) @map("is_boundary")
+  isWicket        Boolean  @default(false) @map("is_wicket")
+  wicketType      String?  @map("wicket_type")
+  dismissedBatter String?  @map("dismissed_batter")
+  commentary      String?
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  match   Match   @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  innings Innings @relation(fields: [inningsId], references: [id], onDelete: Cascade)
+
+  @@unique([matchId, seq])
+  @@index([matchId, seq])
+  @@index([inningsId, overNumber])
+  @@map("ball_events")
+}
+
 model EmailVerificationToken {
   id        String    @id @default(cuid())
   userId    String    @map("user_id")

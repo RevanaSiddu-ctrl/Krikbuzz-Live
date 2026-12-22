@@ -167,3 +167,132 @@ export interface ApiErrorResponse {
     details?: Record<string, string[]>;
   };
 }
+
+// ============================================================================
+// M2: Cricket Match, Innings & Ball-by-Ball Contracts
+// ============================================================================
+
+export const EXTRA_TYPES = ['none', 'wide', 'no_ball', 'bye', 'leg_bye'] as const;
+export type ExtraType = (typeof EXTRA_TYPES)[number];
+
+export const WICKET_TYPES = [
+  'bowled',
+  'caught',
+  'lbw',
+  'run_out',
+  'stumped',
+  'hit_wicket',
+] as const;
+export type WicketType = (typeof WICKET_TYPES)[number];
+
+export const recordBallSchema = z
+  .object({
+    batter: z.string().trim().min(1).max(80),
+    nonStriker: z.string().trim().min(1).max(80),
+    bowler: z.string().trim().min(1).max(80),
+    runsOffBat: z.number().int().min(0).max(6).default(0),
+    extraType: z.enum(EXTRA_TYPES).default('none'),
+    extraRuns: z.number().int().min(0).max(6).default(0),
+    isWicket: z.boolean().default(false),
+    wicketType: z.enum(WICKET_TYPES).optional(),
+    dismissedBatter: z.string().trim().min(1).max(80).optional(),
+    commentary: z.string().trim().max(500).optional(),
+  })
+  .strip();
+
+export type RecordBallInput = z.infer<typeof recordBallSchema>;
+
+export const ballsQuerySchema = z.object({
+  since: z.coerce.number().int().min(0).default(0),
+});
+
+export interface BallEventDto {
+  id: string;
+  matchId: string;
+  inningsId: string;
+  cycle: number;
+  inningsNumber: number;
+  seq: number;
+  overNumber: number;
+  ballInOver: number;
+  overDisplay: string;
+  batter: string;
+  nonStriker: string;
+  bowler: string;
+  runsOffBat: number;
+  extras: number;
+  extraType: ExtraType;
+  totalRuns: number;
+  isLegal: boolean;
+  isBoundary: boolean;
+  isWicket: boolean;
+  wicketType: WicketType | null;
+  dismissedBatter: string | null;
+  commentary: string | null;
+  createdAt: string;
+}
+
+export interface BatterStat {
+  name: string;
+  runs: number;
+  balls: number;
+  fours: number;
+  sixes: number;
+  strikeRate: number;
+  isOut: boolean;
+  dismissal: string | null;
+}
+
+export interface BowlerStat {
+  name: string;
+  overs: string;
+  legalBalls: number;
+  runsConceded: number;
+  wickets: number;
+  economy: number;
+}
+
+export interface InningsScorecard {
+  id: string;
+  inningsNumber: number;
+  battingTeam: string;
+  bowlingTeam: string;
+  status: string;
+  targetRuns: number | null;
+  totalRuns: number;
+  wickets: number;
+  legalBalls: number;
+  overs: string;
+  runRate: number;
+  extras: {
+    total: number;
+    wides: number;
+    noBalls: number;
+    byes: number;
+    legByes: number;
+  };
+  battingCard: BatterStat[];
+  bowlingCard: BowlerStat[];
+}
+
+export interface MatchSummaryDto {
+  id: string;
+  title: string;
+  format: string;
+  teamA: string;
+  teamB: string;
+  teamAShort: string;
+  teamBShort: string;
+  venue: string;
+  oversLimit: number;
+  status: string;
+  currentInningsNumber: number;
+  currentCycle: number;
+  lastSeq: number;
+  resultText: string | null;
+  innings: InningsScorecard[];
+}
+
+export interface MatchDetailDto extends MatchSummaryDto {
+  recentBalls: BallEventDto[];
+}
