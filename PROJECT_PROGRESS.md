@@ -8,7 +8,7 @@
 | **M4** | Over Predictions & Leaderboard | Completed & Tested | `68fbbe2` |
 | **M5** | Fan Chat & AI Moderation | Completed & Tested | `6a84660` |
 | **M6** | AI Commentary & Ask the Match | Completed & Tested | `97e2ed1` |
-| **M7** | Product Quality, Frontend Match Centre & Final Polish | In Progress (Match Listing & Live Feed Complete) | *(committed next)* |
+| **M7** | Product Quality, Frontend Match Centre & Final Polish | Completed & Tested | `57b2989`, `be50593`, `81f3ff5`, `b1b49fd` |
 
 ---
 
@@ -47,24 +47,28 @@
 - Non-blocking asynchronous ball commentary (`apps/api/src/modules/ai/commentary.service.ts`) generating one concise line from actual ball data, persisting to `BallEvent.commentary`, broadcasting `type: "commentary"` over WS, and falling back deterministically on slow/failed AI calls without blocking the simulator
 - Grounded Ask the Match endpoint (`POST /api/matches/:id/ask`, `apps/api/src/modules/ai/askMatch.service.ts`) computing exact stats from stored DB records, blocking prompt injections & arbitrary SQL, refusing unknown players & unsupported topics, and post-validating any LLM response against stored facts
 
-## Implemented Features (Frontend Match Listing, Auth Gating & Live Updates)
+## Implemented Features (M7 — Frontend Match Centre, Live Updates & Product Polish)
 - Route protection (`apps/web/src/components/RequireAuth.tsx`): redirects unauthenticated users from `/`, `/matches`, `/matches/:matchId`, `/account`, and `/admin` to `/login`, restores intended destination after login, handles logout and expired JWT `401` redirects
 - Role-aware navigation (`Navbar.tsx`) and admin match console (`/admin`, `AdminPage.tsx`) backed by server `authorizeRole('admin')` middleware
-- Instant zero-polling WebSocket updates on `/matches` and `/matches/:matchId`: derives live scoreboards (`runs`, `wickets`, `overs`, `runRate`, `battingCard`, `bowlingCard`) synchronously in memory via `@krikbuzz/shared` `deriveInningsScorecard`, updates AI commentary (`type: "commentary"`), live fan chat (`type: "chat"`), and prediction leaderboards (`type: "leaderboard_updated"`), and displays `Live` / `Reconnecting` / `Disconnected` states with `since=<lastSeq>` reconnect replay
+- Dynamic mobile-first Match Listing (`/matches`, `MatchesPage.tsx`) and Match Centre (`/matches/:matchId`, `MatchDetailPage.tsx`) with loading, empty, API error+retry, 404 match-not-found, and WebSocket connecting/live/reconnecting/disconnected states
+- Instant zero-polling WebSocket updates: derives live scoreboards (`runs`, `wickets`, `overs`, `runRate`, `battingCard`, `bowlingCard`) via `@krikbuzz/shared` `deriveInningsScorecard`, supports switching between innings cards and expanding full ball history, updates AI commentary (`type: "commentary"`), live fan chat (`type: "chat"`), and prediction leaderboards (`type: "leaderboard_updated"`), and replays missed deliveries on `since=<lastSeq>` without duplicates
+- Interactive M4–M6 panels: Over Predictions (`0-5`, `6-10`, `11+` tactile pills, innings selector, live lock indicator, exact/adjacent outcome badges, live Leaderboard), AI-moderated Fan Chat (live `0/500` character counter, clear `422` moderation and `429` rate-limit alerts), and grounded Ask the Match (quick-tap question chips, loading spinner, refusal/error states)
+- Fault tolerance & bundle optimization: top-level `ErrorBoundary.tsx`, lazy route code-splitting for `MatchDetailPage` and `AdminPage`, and Vite `react-vendor` manual chunking
 
 ## Tested Features
-- **Backend (`apps/api`):** 39/39 passing across 6 suites (`auth`, `matches`, `realtime`, `predictions`, `chat`, `ai`)
-- **Frontend (`apps/web/src/App.test.tsx`):** 5/5 passing (unauthenticated redirects & destination restore, fan vs admin role gating, instant WS scoreboard/commentary/chat updates & reconnect replay without duplicates, logout & expired JWT handling, signup validation/verification)
+- **Backend (`apps/api`):** 39/39 passing across 6 suites (`auth` 16, `matches` 4, `realtime` 5, `predictions` 4, `chat` 5, `ai` 5)
+- **Frontend (`apps/web/src/App.test.tsx`):** 8/8 passing (unauthenticated redirects & destination restore, fan vs admin role gating, instant WS scoreboard/commentary/chat updates & reconnect replay without duplicates, logout & expired JWT handling, signup validation/verification, over predictions + 409 lock + WS leaderboard refresh, fan chat validation + 422 moderation + 429 rate-limit, Ask the Match quick chips + grounded answers + refusal/error handling)
+- **Workspace Checks:** `pnpm typecheck`, `pnpm lint`, and `pnpm build` passing cleanly with zero chunk warnings
 - **M2 Backend (`apps/api/src/modules/matches/match.test.ts`):** 4/4 passing
-- **M3 Backend (`apps/api/src/modules/realtime/realtime.test.ts`):** 5/5 passing (50-client WS benchmark: avg `2.60–5.16ms`, P95 `4–10ms`, max `5–12ms`, `0` missing, `0` duplicates)
+- **M3 Backend (`apps/api/src/modules/realtime/realtime.test.ts`):** 5/5 passing (latest 50-client WS benchmark: avg `3.65ms`, P95 `6ms`, max `7ms`, `0` missing, `0` duplicates)
 - **M4 Backend (`apps/api/src/modules/predictions/prediction.test.ts`):** 4/4 passing
 - **M5 Backend (`apps/api/src/modules/chat/chat.test.ts`):** 5/5 passing
 - **M6 Backend (`apps/api/src/modules/ai/ai.test.ts`):** 5/5 passing (non-blocking slow AI commentary, resilient fallback, top scorer/runs/wickets/over/best bowling queries, unknown player, unsupported topic, empty question, prompt injection refusal, AI outage fallback, anti-hallucination rejection)
 
 ## Remaining Features
-- M2–M6 backend milestones (currently executing)
-- M7 frontend match centre UI integration & final polish (awaiting approval after backend phase)
+- Optional bonus features (G1 Multi-instance Redis Pub/Sub, G2 Cricket Live API feed, etc.) — **awaiting explicit user approval before starting**
 
-## Known Issues / Notes
+## Known Issues / Scaling Notes
 - `RESEND_API_KEY` is currently unset in local `.env` (dev mode logs verification/reset links to console; configure `RESEND_API_KEY` for live email delivery).
-- `GEMINI_API_KEY` will be optional/configurable for M5/M6 AI features (see setup guide in `README.md`).
+- `GEMINI_API_KEY` is unset in local `.env` (deterministic safety filter, commentary, and grounded DB Ask-the-Match fallbacks are active; configure `GEMINI_API_KEY` to enable Google Gemini calls).
+- Single-node scaling limits documented honestly in `docs/ARCHITECTURE.md` (SQLite single-writer lock, in-memory `InMemoryRealtimeBus` and chat rate-limit windows; 50-client WS load verified, horizontal scaling requires Redis Pub/Sub + PostgreSQL).

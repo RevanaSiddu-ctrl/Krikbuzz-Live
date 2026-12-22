@@ -28,3 +28,15 @@
 ## 6. AI Commentary & Grounded Ask the Match (M6)
 - `commentary.service.ts` runs asynchronously after `recordBall` broadcasts the ball so slow/failed AI calls never delay live streams or stop the simulator.
 - `askMatch.service.ts` blocks prompt injections & SQL attempts, computes all stats via Prisma + `deriveInningsScorecard`, refuses unknown players/unsupported topics, and runs `isResponseGroundedInSnapshot` to reject hallucinated LLM numbers or player names.
+
+## 7. Frontend Match Centre & Product Quality (M7)
+- **Authentication-Gated Shell:** `RequireAuth` protects `/`, `/matches`, `/matches/:matchId`, `/account`, and `/admin`; expired/invalid JWTs redirect to `/login` with intended destination recovery; admin actions require server-side `authorizeRole('admin')` enforcement.
+- **Zero-Polling Live Match Centre:** `MatchDetailPage.tsx` loads initial match & ball history (`since=0`), opens `/ws?matchId=<id>&since=<lastSeq>`, deduplicates incoming `seq` events, computes scorecard state live via `@krikbuzz/shared` `deriveInningsScorecard`, switches between innings scorecards, and updates AI commentary, Fan Chat, Predictions, and Leaderboard automatically.
+- **Bundle & Fault Isolation:** Top-level `<ErrorBoundary>` catches unexpected render errors cleanly; `MatchDetailPage` and `AdminPage` are code-split via `React.lazy` alongside a `react-vendor` Vite chunk so initial payloads stay lightweight.
+
+## 8. Scaling & Single-Node Limitations (Honest Assessment)
+This codebase is engineered and benchmarked for reliable single-instance operation and does **not** claim 100,000-concurrent-user scale as currently configured:
+- **Verified Load Evidence:** The automated M3 benchmark in `realtime.test.ts` verified **50 simultaneous WebSocket clients** receiving 10 deliveries each with `3.65ms` average latency, `6ms` P95 latency, `7ms` max latency, `0` missing messages, and `0` duplicates.
+- **Database Write Contention:** Local development uses SQLite (`Prisma`), which allows one writer at a time; `withMatchWriteLock` serializes match writes cleanly in one process, while production multi-node deployments should migrate Prisma's datasource to PostgreSQL.
+- **In-Memory Realtime & Rate Limiting:** `InMemoryRealtimeBus` and `userRateWindows` (`chat.service.ts`) live in Node.js process memory. Horizontal scaling across multiple API instances requires implementing a Redis adapter behind `RealtimeBus` (`setRealtimeBusForScaling`) and moving sliding-window rate limits to Redis.
+- **External AI Throughput & Latency:** When `GEMINI_API_KEY` is configured, upstream AI rate limits/timeouts apply; `commentary.service.ts` isolates slow/failing AI calls behind deterministic fallbacks, while `moderation.service.ts` intentionally fails closed (`503`) to prevent unmoderated abuse.

@@ -3,16 +3,16 @@
 A production-quality, real-time cricket match centre built iteratively across structured engineering milestones.
 
 ## Current Status
-- **Backend Milestones M1–M6:** Implemented, tested, and verified.
-- **M7 (Frontend Match Centre UI & Final Polish):** Pending approval.
-- See [PROJECT_PROGRESS.md](./PROJECT_PROGRESS.md) for detailed milestone status and commit history.
+- **Mandatory Milestones M1–M7:** Implemented, tested, and verified (M1–M6 Backend + M7 Mobile-First Frontend Match Centre & Product Polish).
+- **Optional Bonus Features (G1–G4):** Not started; awaiting explicit user approval.
+- See [PROJECT_PROGRESS.md](./PROJECT_PROGRESS.md) for detailed milestone status and commit history, and [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) for architecture and scaling boundaries.
 
 ---
 
 ## Architecture Overview
 - **`apps/api`**: Node.js 20 + TypeScript + Express REST API + `ws` WebSocket server + Prisma ORM (SQLite local dev, PostgreSQL-compatible schema) + 2.5s looping `demo` ball simulator.
-- **`apps/web`**: Mobile-first React + Vite + Tailwind CSS UI (currently M1 Auth & RBAC console).
-- **`packages/shared`**: Shared Zod validation schemas, REST DTOs, and WebSocket event contracts.
+- **`apps/web`**: Mobile-first React + Vite + Tailwind CSS cricket broadcast interface (Auth/RBAC gating, dynamic `/matches`, live `/matches/:matchId` scoreboard, innings switcher, ball-by-ball feed, Predictions + Leaderboard, AI-moderated Fan Chat, grounded Ask the Match, and `/admin` scoring console).
+- **`packages/shared`**: Shared Zod validation schemas, REST DTOs, live scorecard derivation (`deriveInningsScorecard`), and WebSocket event contracts.
 - **`docs/krikbuzz-live.postman_collection.json`**: Ready-to-import Postman collection for all M1–M6 endpoints.
 
 ---
