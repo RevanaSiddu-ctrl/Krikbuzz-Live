@@ -7,7 +7,7 @@
 | **M3** | Real-Time WebSocket Broadcast, Replay & Simulator Loop | Completed & Tested | `f24ff2f` |
 | **M4** | Over Predictions & Leaderboard | Completed & Tested | `68fbbe2` |
 | **M5** | Fan Chat & AI Moderation | Completed & Tested | `6a84660` |
-| **M6** | AI Commentary & Ask the Match | Completed & Tested | *(committed next)* |
+| **M6** | AI Commentary & Ask the Match | Completed & Tested | `97e2ed1` |
 | **M7** | Product Quality, Frontend Match Centre & Final Polish | Pending (Awaiting Approval) | — |
 
 ---

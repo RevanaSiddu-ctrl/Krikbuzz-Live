@@ -1,18 +1,30 @@
-# Krikbuzz Live — Architecture & Security Notes (M1)
+# Krikbuzz Live — Backend Architecture & Engineering Reference (M1–M6)
 
-## 1. Dual Authentication Architecture (`apps/api`)
-- **Google OAuth 2.0 / OIDC (`services/googleAuth.service.ts`):**
-  - Frontend renders Google Identity Services (`@react-oauth/google`) and sends the signed Google ID token to `POST /api/auth/google`.
-  - Backend validates the token signature, issuer (`accounts.google.com` / `https://accounts.google.com`), audience (`GOOGLE_CLIENT_ID`), and `email_verified === true` via `google-auth-library`.
-  - Verified Google accounts skip email re-verification and safely link to existing records with the same email. If an existing record was previously *unverified*, any unverified password hash and open tokens are cleared before linking to prevent pre-hijacking attacks.
-- **Email & Password + Verification (`modules/auth/` & `services/email.service.ts`):**
-  - Passwords are hashed with `argon2.argon2id` (`memoryCost: 65536`, `timeCost: 3`, `parallelism: 1`).
-  - Verification (24h TTL) and password reset (30m TTL) tokens are generated from 32 random bytes (`crypto.randomBytes(32)`) and stored solely as SHA-256 hashes in SQLite.
-  - Token consumption runs inside `prisma.$transaction` with an atomic `updateMany` (`where: { id, usedAt: null, expiresAt: { gt: now } }`) to guarantee single-use semantics even under concurrent requests.
-  - `POST /api/auth/signup` issues a restricted `scope: 'pre_verification'` JWT so unverified users cannot access protected routes (`authenticate` requires both `scope === 'full'` and `user.emailVerified === true` in DB).
+## 1. Authentication & Security (M1)
+- **Argon2id + HS256 JWT:** Passwords hashed via `argon2id` (`memoryCost: 65536`, `timeCost: 3`, `parallelism: 1`). JWTs enforce `HS256`, `iss`, `aud`, and `scope` (`full` vs `pre_verification`).
+- **Google OIDC Verification:** `googleAuth.service.ts` validates ID token signature, issuer, audience, and `email_verified === true` on the backend. On linking an unverified email account, unverified password hashes and tokens are cleared to block pre-hijacking.
+- **Token Hygiene:** Email verification (24h) and password reset (30m) tokens are 32-byte CSPRNG tokens stored only as SHA-256 hashes and consumed atomically via `prisma.$transaction`.
 
-## 2. Privacy & Privilege Escalation Defenses
-1. `signupSchema` strips unknown fields and `createUnverifiedFanWithToken` / `findOrLinkGoogleUser` hardcode `role: 'fan'` on new registrations.
-2. `POST /api/auth/login` runs dummy Argon2id verification on missing users and returns identical `401 Invalid email or password` responses on wrong passwords or unknown emails.
-3. `POST /api/auth/resend-verification` and `POST /api/auth/forgot-password` return neutral `200` messages regardless of whether an email exists.
-4. `authenticate` reads the authoritative `role` and `emailVerified` flags from the database on every request.
+## 2. Cricket Data Model & Derived Scoreboard (M2)
+- `BallEvent` enforces `@@unique([matchId, seq])` serialized per match via `withMatchWriteLock`.
+- `scorecard.ts` derives runs, wickets, legal-ball overs (`completed.balls`), run rate, extras, batting cards, and bowling cards directly from stored `BallEvent` rows—never from manually synced counters.
+- Innings transitions trigger automatically on `oversLimit * 6` legal balls, 10 wickets, or target chase.
+
+## 3. Real-Time WebSockets & Scaling Readiness (M3)
+- `wsServer.ts` attaches to the HTTP server on `/ws?matchId=<id>&since=<seq>`.
+- **Zero-Gap / Zero-Duplicate Replay:** Sockets subscribe to `RealtimeBus` *before* querying `getMatchBallsSince`, buffer incoming live frames in `pendingLiveQueue` during DB replay, drain buffered frames while deduplicating against `lastSentSeq`, then switch to `live` mode.
+- **Horizontal Scaling Hook:** `RealtimeBus` (`realtimeBus.ts`) abstracts match-room pub/sub so a Redis Pub/Sub adapter can swap in for multi-instance deployment.
+- **Demo Simulator:** `demoSimulator.ts` records a realistic delivery every `2.5s` (`< 3s`) with `loopOnComplete: true`, advancing `currentCycle` while preserving strictly increasing `seq`.
+
+## 4. Predictions & Leaderboard (M4)
+- `Prediction` enforces `@@unique([matchId, cycle, inningsNumber, overNumber, userId])`.
+- Predictions lock as soon as any delivery exists in `overNumber` or later.
+- Over completion triggers `scoreCompletedOverPredictions` (`10` exact bucket, `3` adjacent, `0` otherwise).
+
+## 5. Chat & Fail-Closed Moderation (M5)
+- Per-user sliding-window rate limiter (`5` messages / `10s`) guarded by `withUserChatLock`.
+- `moderation.service.ts` runs deterministic safety rules + Gemini AI moderation (when enabled) and **fails closed** (`503 MODERATION_UNAVAILABLE`) on AI failure/timeout.
+
+## 6. AI Commentary & Grounded Ask the Match (M6)
+- `commentary.service.ts` runs asynchronously after `recordBall` broadcasts the ball so slow/failed AI calls never delay live streams or stop the simulator.
+- `askMatch.service.ts` blocks prompt injections & SQL attempts, computes all stats via Prisma + `deriveInningsScorecard`, refuses unknown players/unsupported topics, and runs `isResponseGroundedInSnapshot` to reject hallucinated LLM numbers or player names.

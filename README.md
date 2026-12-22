@@ -1,94 +1,101 @@
 # Krikbuzz Live
 
-A production-quality, mobile-first real-time cricket match centre built iteratively across structured engineering milestones.
+A production-quality, real-time cricket match centre built iteratively across structured engineering milestones.
 
-## Current Status: Milestone 1 (M1) — Authentication, Google OAuth, Email Verification & RBAC
-
-### Completed in M1
-- Monorepo architecture (`apps/web`, `apps/api`, `packages/shared`) with shared Zod schemas and TypeScript contracts.
-- Persistent SQLite database via Prisma ORM (`User`, `EmailVerificationToken`, `PasswordResetToken`, PostgreSQL-compatible schema).
-- **Google Authentication (OAuth 2.0 / OIDC):**
-  - Continue with Google for seamless sign-up and sign-in.
-  - Backend ID token verification via `google-auth-library` (signature, issuer, audience, and `email_verified === true` claim).
-  - Duplicate-account prevention & safe email linking with pre-hijacking protection (clears unverified passwords when Google claims an unverified email).
-- **Email & Password Authentication:**
-  - Argon2id password hashing (`argon2`) and timing-safe login verification.
-  - Single-use, expiring (24h) SHA-256-hashed verification links delivered via **Resend**.
-  - Restricted `pre_verification` JWT returned on signup so unverified accounts cannot access protected routes while preserving the challenge response contract.
-  - Rate-limited resend verification flow (`POST /api/auth/resend-verification`).
-  - Privacy-preserving forgot-password & single-use expiring (30m) password-reset flow.
-- Server-enforced RBAC (`fan` vs `admin`) with safe local dev admin bootstrap (`pnpm seed:admin`).
-- Security middleware: `helmet`, strict `cors`, `express-rate-limit`, 16KB JSON payload cap, sanitized error responses.
-- Mobile-first dark broadcast React UI: Landing/Console, Login, Signup, Google Auth, Email Verification Pending, Verification Success, Forgot Password, and Reset Password pages.
-- Automated backend & frontend security tests (`Vitest`, `Supertest`, `React Testing Library`).
-
-### Roadmap (Upcoming Milestones)
-- **M2:** Live feed & cricket match data model (`demo` match + 3-second looping ball simulator)
-- **M3:** WebSocket real-time infrastructure
-- **M4:** Predictions & leaderboard
-- **M5:** Fan chat & AI moderation
-- **M6:** AI commentary & Ask the Match
-- **M7:** Final product quality & engineering polish
+## Current Status
+- **Backend Milestones M1–M6:** Implemented, tested, and verified.
+- **M7 (Frontend Match Centre UI & Final Polish):** Pending approval.
+- See [PROJECT_PROGRESS.md](./PROJECT_PROGRESS.md) for detailed milestone status and commit history.
 
 ---
 
-## Local Setup
+## Architecture Overview
+- **`apps/api`**: Node.js 20 + TypeScript + Express REST API + `ws` WebSocket server + Prisma ORM (SQLite local dev, PostgreSQL-compatible schema) + 2.5s looping `demo` ball simulator.
+- **`apps/web`**: Mobile-first React + Vite + Tailwind CSS UI (currently M1 Auth & RBAC console).
+- **`packages/shared`**: Shared Zod validation schemas, REST DTOs, and WebSocket event contracts.
+- **`docs/krikbuzz-live.postman_collection.json`**: Ready-to-import Postman collection for all M1–M6 endpoints.
 
-### 1. Install Dependencies & Build Shared Contracts
+---
+
+## Local Setup & Startup Instructions
+
+### 1. Prerequisites
+- Node.js 20+
+- pnpm 10+
+
+### 2. Install Dependencies & Build Shared Contracts
 ```bash
 pnpm install
 pnpm --filter @krikbuzz/shared build
 ```
 
-### 2. Configure Environment Variables (`.env`)
-Copy `.env.example` to `.env` at the repository root and populate:
-- `JWT_SECRET` — random 32+ character secret
-- `GOOGLE_CLIENT_ID` and `VITE_GOOGLE_CLIENT_ID` — Web OAuth Client ID from Google Cloud Console (`http://localhost:5173` authorized JavaScript origin)
-- `RESEND_API_KEY` — API key from Resend (`https://resend.com/api-keys`)
-- `EMAIL_FROM` — `"Krikbuzz Live <onboarding@resend.dev>"` (or your verified domain sender)
-- `APP_BASE_URL` — `http://localhost:5173`
+### 3. Configure `.env`
+Copy `.env.example` to `.env` at the repository root:
+- `JWT_SECRET` — strong random 32+ character string
+- `GOOGLE_CLIENT_ID` & `VITE_GOOGLE_CLIENT_ID` — Web OAuth Client ID from Google Cloud Console (`http://localhost:5173` Authorized JavaScript origin)
+- `RESEND_API_KEY` — optional for dev (logs links in console when unset; required for real email delivery via Resend)
+- `GEMINI_API_KEY` — optional for dev (enables live Google Gemini moderation, ball commentary, and Ask the Match; obtain free key at `https://aistudio.google.com/apikey`)
 - `ADMIN_BOOTSTRAP_EMAIL` / `ADMIN_BOOTSTRAP_PASSWORD` / `ADMIN_BOOTSTRAP_NAME`
 
-### 3. Initialize Database & Bootstrap Local Admin
+### 4. Database Setup & Migrations
 ```bash
 pnpm db:generate
 pnpm db:migrate
 pnpm seed:admin
 ```
 
-### 4. Run Development Servers
+### 5. Start Servers
 ```bash
 pnpm dev
 ```
-- **Frontend:** `http://localhost:5173`
-- **Backend API:** `http://localhost:4000`
-- **Health check:** `GET http://localhost:4000/api/health` → `{ "status": "ok" }`
+- **API Base URL:** `http://localhost:4000`
+- **WebSocket URL:** `ws://localhost:4000/ws?matchId=demo&since=0`
+- **Frontend Auth UI URL:** `http://localhost:5173`
 
 ---
 
-## M1 API Contract
+## Complete Backend API Reference (M1–M6)
 
-| Method | Endpoint | Auth | Description |
-| :--- | :--- | :--- | :--- |
-| `GET` | `/api/health` | Public | Returns `{ "status": "ok" }` |
-| `GET` | `/api/auth/config` | Public | Returns non-sensitive OAuth/email availability flags |
-| `POST` | `/api/auth/signup` | Public | Validates input, creates unverified `fan`, sends verification email, returns `{ token (pre_verification), user }` |
-| `POST` | `/api/auth/login` | Public | Verifies Argon2id credentials & email verification (`403` if unverified), returns `{ token, user }` |
-| `POST` | `/api/auth/google` | Public | Validates Google ID token on backend, creates/links verified account, returns `{ token, user }` |
-| `POST` | `/api/auth/verify-email` | Public | Atomically redeems single-use verification token & activates account |
-| `POST` | `/api/auth/resend-verification` | Public (rate-limited) | Re-issues verification link with neutral privacy-preserving response |
-| `POST` | `/api/auth/forgot-password` | Public (rate-limited) | Sends 30m password reset link with neutral response |
-| `POST` | `/api/auth/reset-password` | Public | Redeems single-use reset token and updates Argon2id password |
-| `GET` | `/api/auth/me` | Full verified JWT | Returns `{ user }` for the verified account |
-| `GET` | `/api/admin/status` | Full verified JWT (`admin`) | Admin-only RBAC verification endpoint |
+| Milestone | Method | Endpoint | Auth | Purpose |
+| :--- | :--- | :--- | :--- | :--- |
+| M1 | `GET` | `/api/health` | Public | Health check (`{ "status": "ok" }`) |
+| M1 | `GET` | `/api/auth/config` | Public | Non-sensitive OAuth/email availability flags |
+| M1 | `POST` | `/api/auth/signup` | Public | Register `fan`, email verification link, return restricted `pre_verification` token |
+| M1 | `POST` | `/api/auth/login` | Public | Verify Argon2id password & verified email, return full JWT |
+| M1 | `POST` | `/api/auth/google` | Public | Verify Google ID token, sign in / sign up / link account |
+| M1 | `POST` | `/api/auth/verify-email` | Public | Redeem single-use 24h verification token |
+| M1 | `POST` | `/api/auth/resend-verification` | Public (rate-limited) | Re-send verification email safely |
+| M1 | `POST` | `/api/auth/forgot-password` | Public (rate-limited) | Request single-use 30m password reset link |
+| M1 | `POST` | `/api/auth/reset-password` | Public | Update password with reset token |
+| M1 | `GET` | `/api/auth/me` | Verified JWT | Fetch authenticated user profile |
+| M1 | `GET` | `/api/admin/status` | Admin JWT | Admin-only RBAC verification |
+| M2 | `GET` | `/api/matches` | Public | List matches with derived live scoreboards (auto-creates `demo`) |
+| M2 | `GET` | `/api/matches/:id` | Public | Full match scoreboard, batting/bowling cards, and recent balls |
+| M2 | `GET` | `/api/matches/:id/balls?since=<seq>` | Public | Replay historical balls with `seq > since` |
+| M2 | `POST` | `/api/matches/:id/balls` | Admin JWT | Record a manual delivery |
+| M3 | `WS` | `/ws?matchId=<id>&since=<seq>` | Public | Replay missed balls then stream live `ball`, `commentary`, `chat` events |
+| M4 | `POST` | `/api/matches/:id/predictions` | Verified JWT | Submit over prediction (`0-5`, `6-10`, `11+`) before over starts |
+| M4 | `GET` | `/api/matches/:id/predictions/me` | Verified JWT | View your match predictions & points |
+| M4 | `GET` | `/api/matches/:id/leaderboard` | Public | Match leaderboard ranked by points |
+| M5 | `GET` | `/api/matches/:id/chat` | Public | Fetch recent match chat messages |
+| M5 | `POST` | `/api/matches/:id/chat` | Verified JWT | Post moderated chat message (5 msgs / 10s rate limit; `422` if abusive; `503` if AI moderation fails) |
+| M6 | `POST` | `/api/matches/:id/ask` | Public | Grounded Ask the Match Q&A backed by DB statistics |
 
 ---
 
-## Testing & Verification
-
+## Testing & Verification Commands
 ```bash
 pnpm --filter @krikbuzz/shared build
 pnpm typecheck
 pnpm lint
+pnpm build
 pnpm test
 ```
+
+---
+
+## Troubleshooting Guide
+- **`EPERM` during `prisma generate` on Windows:** Stop the running `pnpm dev` process first so `query_engine-windows.dll.node` is unlocked, then re-run `pnpm db:generate`.
+- **`GOOGLE_ENABLED=false` in `/api/auth/config`:** Ensure `GOOGLE_CLIENT_ID` and `VITE_GOOGLE_CLIENT_ID` are set in root `.env` and restart `pnpm dev`.
+- **Resend sandbox error when signing up:** Without a verified domain, Resend's `onboarding@resend.dev` only sends to the email address registered on your Resend account.
+- **Chat returns `503 MODERATION_UNAVAILABLE`:** This is the intentional fail-closed safety policy when `MODERATION_REQUIRE_AI=true` or `GEMINI_API_KEY` fails/times out. Verify `GEMINI_API_KEY` or set `MODERATION_REQUIRE_AI=false` for local deterministic safety checks.

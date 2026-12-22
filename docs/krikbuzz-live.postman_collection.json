@@ -1,0 +1,244 @@
+{
+  "info": {
+    "name": "Krikbuzz Live — Backend API (M1–M6)",
+    "description": "Complete API collection for Krikbuzz Live authentication, live match feed, predictions, fan chat & moderation, and Ask the Match.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:4000" },
+    { "key": "matchId", "value": "demo" },
+    { "key": "token", "value": "" },
+    { "key": "adminToken", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Health & Config",
+      "item": [
+        {
+          "name": "GET /api/health",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/health" }
+        },
+        {
+          "name": "GET /api/auth/config",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/auth/config" }
+        }
+      ]
+    },
+    {
+      "name": "M1 — Authentication & RBAC",
+      "item": [
+        {
+          "name": "POST /api/auth/signup",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/auth/signup",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Cricket Fan\",\n  \"email\": \"fan@example.com\",\n  \"password\": \"password123\",\n  \"confirmPassword\": \"password123\"\n}"
+            }
+          }
+        },
+        {
+          "name": "POST /api/auth/verify-email",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/auth/verify-email",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"PASTE_VERIFICATION_TOKEN_HERE\"\n}"
+            }
+          }
+        },
+        {
+          "name": "POST /api/auth/resend-verification",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/auth/resend-verification",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"fan@example.com\"\n}"
+            }
+          }
+        },
+        {
+          "name": "POST /api/auth/login",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"fan@example.com\",\n  \"password\": \"password123\"\n}"
+            }
+          }
+        },
+        {
+          "name": "POST /api/auth/google",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/auth/google",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"idToken\": \"PASTE_GOOGLE_ID_TOKEN_HERE\"\n}"
+            }
+          }
+        },
+        {
+          "name": "POST /api/auth/forgot-password",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/auth/forgot-password",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"fan@example.com\"\n}"
+            }
+          }
+        },
+        {
+          "name": "POST /api/auth/reset-password",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/auth/reset-password",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"PASTE_RESET_TOKEN_HERE\",\n  \"password\": \"NewPassword123!\",\n  \"confirmPassword\": \"NewPassword123!\"\n}"
+            }
+          }
+        },
+        {
+          "name": "GET /api/auth/me",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{baseUrl}}/api/auth/me"
+          }
+        },
+        {
+          "name": "GET /api/admin/status (Admin Only)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
+            "url": "{{baseUrl}}/api/admin/status"
+          }
+        }
+      ]
+    },
+    {
+      "name": "M2 — Matches & Ball Feed",
+      "item": [
+        {
+          "name": "GET /api/matches",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/matches" }
+        },
+        {
+          "name": "GET /api/matches/:id",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/matches/{{matchId}}" }
+        },
+        {
+          "name": "GET /api/matches/:id/balls?since=0",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/matches/{{matchId}}/balls?since=0"
+          }
+        },
+        {
+          "name": "POST /api/matches/:id/balls (Admin Only)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{adminToken}}" }
+            ],
+            "url": "{{baseUrl}}/api/matches/{{matchId}}/balls",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"batter\": \"Rohit Sharma\",\n  \"nonStriker\": \"Virat Kohli\",\n  \"bowler\": \"Mitchell Starc\",\n  \"runsOffBat\": 4,\n  \"extraType\": \"none\",\n  \"extraRuns\": 0,\n  \"isWicket\": false\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "M4 — Predictions & Leaderboard",
+      "item": [
+        {
+          "name": "POST /api/matches/:id/predictions",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": "{{baseUrl}}/api/matches/{{matchId}}/predictions",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"inningsNumber\": 1,\n  \"overNumber\": 20,\n  \"bucket\": \"6-10\"\n}"
+            }
+          }
+        },
+        {
+          "name": "GET /api/matches/:id/predictions/me",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+            "url": "{{baseUrl}}/api/matches/{{matchId}}/predictions/me"
+          }
+        },
+        {
+          "name": "GET /api/matches/:id/leaderboard",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/matches/{{matchId}}/leaderboard"
+          }
+        }
+      ]
+    },
+    {
+      "name": "M5 — Fan Chat & Moderation",
+      "item": [
+        {
+          "name": "GET /api/matches/:id/chat",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/matches/{{matchId}}/chat" }
+        },
+        {
+          "name": "POST /api/matches/:id/chat",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": "{{baseUrl}}/api/matches/{{matchId}}/chat",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"content\": \"What an incredible over!\"\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "M6 — Ask the Match",
+      "item": [
+        {
+          "name": "POST /api/matches/:id/ask",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/matches/{{matchId}}/ask",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"question\": \"Who is the top scorer?\"\n}"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
