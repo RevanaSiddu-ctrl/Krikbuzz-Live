@@ -1,6 +1,6 @@
 import type { RecordBallInput } from '@krikbuzz/shared';
 import { NotFoundError } from '../../utils/errors.js';
-import { getTeamSquad } from '../matches/fixtures.js';
+import { getFixtureForCycle, getTeamSquad } from '../matches/fixtures.js';
 import {
   DEMO_MATCH_ID,
   ensureDemoMatch,
@@ -185,8 +185,14 @@ export async function simulateMatchDelivery(
     resetInningsLineup(s, effectiveCycle, effectiveInnings);
   }
 
-  const battingTeam = effectiveInnings === 1 ? match.teamA : match.teamB;
-  const bowlingTeam = effectiveInnings === 1 ? match.teamB : match.teamA;
+  const fixtureForBall =
+    isStartingNewCycle && matchId === DEMO_MATCH_ID
+      ? getFixtureForCycle(effectiveCycle)
+      : match;
+  const battingTeam =
+    effectiveInnings === 1 ? fixtureForBall.teamA : fixtureForBall.teamB;
+  const bowlingTeam =
+    effectiveInnings === 1 ? fixtureForBall.teamB : fixtureForBall.teamA;
   const batters = getTeamSquad(battingTeam).batters;
   const bowlers = getTeamSquad(bowlingTeam).bowlers;
 
