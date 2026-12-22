@@ -1,14 +1,20 @@
 import type {
   ApiErrorResponse,
+  AskMatchResponse,
   AuthResponse,
   BallEventDto,
+  ChatMessageDto,
+  CreatePredictionInput,
   ForgotPasswordInput,
   HealthResponse,
+  LeaderboardEntryDto,
   LoginInput,
   MatchDetailDto,
   MatchSummaryDto,
   MessageResponse,
+  PredictionDto,
   PublicUser,
+  RecordBallInput,
   ResendVerificationInput,
   ResetPasswordInput,
   SignupInput,
@@ -48,6 +54,12 @@ export class ApiClientError extends Error {
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '';
 
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
+
 async function requestJson<T>(
   path: string,
   options: RequestInit = {},
@@ -80,6 +92,9 @@ async function requestJson<T>(
   const data = isJson ? await response.json() : null;
 
   if (!response.ok) {
+    if (response.status === 401 && token && unauthorizedHandler) {
+      unauthorizedHandler();
+    }
     const errPayload = data as ApiErrorResponse | null;
     throw new ApiClientError(
       response.status,
@@ -180,6 +195,88 @@ export const apiClient = {
       `/api/matches/${encodeURIComponent(matchId)}/balls?since=${encodeURIComponent(
         String(since),
       )}`,
+    );
+  },
+
+  recordMatchBall(
+    matchId: string,
+    input: RecordBallInput,
+    token: string,
+  ): Promise<{ ball: BallEventDto }> {
+    return requestJson<{ ball: BallEventDto }>(
+      `/api/matches/${encodeURIComponent(matchId)}/balls`,
+      {
+        method: 'POST',
+        body: JSON.stringify(input),
+      },
+      token,
+    );
+  },
+
+  getMatchLeaderboard(
+    matchId: string,
+  ): Promise<{ matchId: string; leaderboard: LeaderboardEntryDto[] }> {
+    return requestJson<{ matchId: string; leaderboard: LeaderboardEntryDto[] }>(
+      `/api/matches/${encodeURIComponent(matchId)}/leaderboard`,
+    );
+  },
+
+  getMyPredictions(
+    matchId: string,
+    token: string,
+  ): Promise<{ matchId: string; predictions: PredictionDto[] }> {
+    return requestJson<{ matchId: string; predictions: PredictionDto[] }>(
+      `/api/matches/${encodeURIComponent(matchId)}/predictions/me`,
+      { method: 'GET' },
+      token,
+    );
+  },
+
+  submitPrediction(
+    matchId: string,
+    input: CreatePredictionInput,
+    token: string,
+  ): Promise<{ prediction: PredictionDto }> {
+    return requestJson<{ prediction: PredictionDto }>(
+      `/api/matches/${encodeURIComponent(matchId)}/predictions`,
+      {
+        method: 'POST',
+        body: JSON.stringify(input),
+      },
+      token,
+    );
+  },
+
+  getMatchChat(
+    matchId: string,
+  ): Promise<{ matchId: string; messages: ChatMessageDto[] }> {
+    return requestJson<{ matchId: string; messages: ChatMessageDto[] }>(
+      `/api/matches/${encodeURIComponent(matchId)}/chat`,
+    );
+  },
+
+  sendMatchChat(
+    matchId: string,
+    content: string,
+    token: string,
+  ): Promise<{ message: ChatMessageDto }> {
+    return requestJson<{ message: ChatMessageDto }>(
+      `/api/matches/${encodeURIComponent(matchId)}/chat`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ content }),
+      },
+      token,
+    );
+  },
+
+  askMatch(matchId: string, question: string): Promise<AskMatchResponse> {
+    return requestJson<AskMatchResponse>(
+      `/api/matches/${encodeURIComponent(matchId)}/ask`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ question }),
+      },
     );
   },
 };

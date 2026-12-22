@@ -7,6 +7,7 @@ import type {
 import { NotFoundError } from '../../utils/errors.js';
 import { scheduleBallCommentary } from '../ai/commentary.service.js';
 import { scoreCompletedOverPredictions } from '../predictions/prediction.service.js';
+import { getRealtimeBus } from '../realtime/realtimeBus.js';
 import {
   getMatchBallsSince,
   getMatchDetailById,
@@ -57,6 +58,12 @@ export async function recordBall(
       matchId: outcome.ball.matchId,
       cycle: outcome.ball.cycle,
       inningsId: outcome.ball.inningsId,
+      inningsNumber: outcome.ball.inningsNumber,
+      overNumber: outcome.completedOverNumber,
+    });
+    void getRealtimeBus().publish(outcome.ball.matchId, {
+      type: 'leaderboard_updated',
+      matchId: outcome.ball.matchId,
       inningsNumber: outcome.ball.inningsNumber,
       overNumber: outcome.completedOverNumber,
     });

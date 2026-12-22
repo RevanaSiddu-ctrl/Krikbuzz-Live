@@ -8,10 +8,11 @@ import {
   Tv,
   UserCheck,
 } from 'lucide-react';
-import type { MatchSummaryDto } from '@krikbuzz/shared';
+import type { MatchSummaryDto, ServerWsMessage } from '@krikbuzz/shared';
 import { MatchCard } from '../components/MatchCard';
 import { useAuth } from '../context/AuthContext';
 import { ApiClientError, apiClient } from '../lib/api';
+import { buildMatchWsUrl } from '../lib/ws';
 
 type MatchesLoadState =
   | { status: 'loading' }
@@ -48,6 +49,58 @@ export function MatchesPage() {
     void fetchMatches(false);
   }, [fetchMatches]);
 
+  // Subscribe to WebSocket updates for live matches so match cards update automatically
+  const liveMatchKey =
+    state.status === 'ready'
+      ? state.matches
+          .filter((m) => m.status.trim().toLowerCase() === 'live')
+          .map((m) => `${m.id}:${m.lastSeq}`)
+          .join('|')
+      : '';
+
+  useEffect(() => {
+    if (state.status !== 'ready') return;
+    const liveMatches = state.matches.filter(
+      (m) => m.status.trim().toLowerCase() === 'live',
+    );
+    if (liveMatches.length === 0) return;
+
+    const sockets: WebSocket[] = [];
+    let disposed = false;
+
+    for (const m of liveMatches) {
+      const ws = new WebSocket(buildMatchWsUrl(m.id, m.lastSeq));
+      sockets.push(ws);
+      ws.onmessage = (event) => {
+        if (disposed) return;
+        try {
+          const msg = JSON.parse(String(event.data)) as ServerWsMessage;
+          if (msg.type === 'ball') {
+            apiClient
+              .getMatches()
+              .then((res) => {
+                if (!disposed) {
+                  setState({ status: 'ready', matches: res.matches });
+                }
+              })
+              .catch(() => undefined);
+          }
+        } catch {
+          // Ignore non-JSON frames
+        }
+      };
+    }
+
+    return () => {
+      disposed = true;
+      for (const ws of sockets) {
+        ws.close();
+      }
+    };
+    // Intentionally keyed on live match IDs so sockets stay connected across live ball updates
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.status, liveMatchKey ? liveMatchKey.split('|').map((s) => s.split(':')[0]).join(',') : '']);
+
   const matches = state.status === 'ready' ? state.matches : [];
   const liveCount = matches.filter(
     (m) => m.status.trim().toLowerCase() === 'live',
@@ -71,7 +124,7 @@ export function MatchesPage() {
             </h1>
             <p className="max-w-2xl text-sm leading-relaxed text-slate-300 sm:text-base">
               Select any match below to open real-time ball-by-ball commentary,
-              derived scoreboards, and live WebSocket telemetry.
+              predictions, live fan chat, and grounded match insights.
             </p>
           </div>
 
@@ -90,24 +143,23 @@ export function MatchesPage() {
               Refresh Feed
             </button>
 
-            {user ? (
+            {user?.role === 'admin' && (
+              <Link
+                to="/admin"
+                className="inline-flex items-center gap-2 rounded-xl border border-amber-500/35 bg-amber-500/15 px-4 py-2.5 text-sm font-semibold text-amber-200 transition hover:bg-amber-500/25"
+              >
+                <ShieldCheck className="h-4 w-4 text-amber-400" />
+                Admin Console
+              </Link>
+            )}
+
+            {user && (
               <Link
                 to="/account"
                 className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-pitch-950 px-4 py-2.5 text-sm font-medium text-slate-200 transition hover:border-white/30"
               >
-                {user.role === 'admin' ? (
-                  <ShieldCheck className="h-4 w-4 text-amber-400" />
-                ) : (
-                  <UserCheck className="h-4 w-4 text-emerald-400" />
-                )}
-                Account &amp; RBAC
-              </Link>
-            ) : (
-              <Link
-                to="/login"
-                className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-pitch-950 shadow-emeraldGlow transition hover:bg-emerald-400"
-              >
-                Sign in
+                <UserCheck className="h-4 w-4 text-emerald-400" />
+                Account
               </Link>
             )}
           </div>

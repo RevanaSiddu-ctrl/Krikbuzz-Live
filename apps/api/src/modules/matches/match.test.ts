@@ -328,5 +328,33 @@ describe('M2 Live Feed, Cricket Scoring Engine & Match API', () => {
       });
     expect(adminPost.status).toBe(201);
     expect(adminPost.body.ball.seq).toBe(11);
+
+    // Fan cannot perform admin-only ball recording
+    const { setGoogleVerifierForTesting } = await import(
+      '../../services/googleAuth.service.js'
+    );
+    setGoogleVerifierForTesting(async () => ({
+      googleId: 'sub-fan-m2',
+      email: 'fan.m2@example.com',
+      name: 'Fan M2',
+    }));
+    const fanLogin = await request(app)
+      .post('/api/auth/google')
+      .send({ idToken: 'fan-m2-token' });
+    setGoogleVerifierForTesting(null);
+
+    const fanPost = await request(app)
+      .post('/api/matches/demo/balls')
+      .set('Authorization', `Bearer ${fanLogin.body.token}`)
+      .send({
+        batter: 'Kohli',
+        nonStriker: 'Rohit',
+        bowler: 'Zampa',
+        runsOffBat: 4,
+        extraType: 'none',
+        extraRuns: 0,
+        isWicket: false,
+      });
+    expect(fanPost.status).toBe(403);
   });
 });

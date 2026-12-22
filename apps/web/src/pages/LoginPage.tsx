@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AlertCircle, ArrowRight, Loader2, MailWarning, Shield } from 'lucide-react';
 import { loginSchema } from '@krikbuzz/shared';
 import { AuthFormField } from '../components/AuthFormField';
@@ -7,9 +7,34 @@ import { GoogleAuthButton } from '../components/GoogleAuthButton';
 import { useAuth } from '../context/AuthContext';
 import { ApiClientError } from '../lib/api';
 
+function resolveRedirectTarget(state: unknown): string {
+  if (
+    typeof state === 'object' &&
+    state !== null &&
+    'from' in state &&
+    typeof (state as { from?: unknown }).from === 'object' &&
+    (state as { from?: { pathname?: unknown } }).from !== null
+  ) {
+    const from = (state as { from: { pathname?: unknown; search?: unknown } }).from;
+    if (
+      typeof from.pathname === 'string' &&
+      from.pathname.startsWith('/') &&
+      !from.pathname.startsWith('/login') &&
+      !from.pathname.startsWith('/signup')
+    ) {
+      const search = typeof from.search === 'string' ? from.search : '';
+      return `${from.pathname}${search}`;
+    }
+  }
+  return '/matches';
+}
+
 export function LoginPage() {
-  const { user, login, setPendingVerificationEmail } = useAuth();
+  const { user, login, sessionNotice, clearSessionNotice, setPendingVerificationEmail } =
+    useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const redirectTarget = resolveRedirectTarget(location.state);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -20,14 +45,15 @@ export function LoginPage() {
 
   useEffect(() => {
     if (user) {
-      navigate('/', { replace: true });
+      navigate(redirectTarget, { replace: true });
     }
-  }, [user, navigate]);
+  }, [user, navigate, redirectTarget]);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setServerError(null);
     setNeedsVerification(false);
+    clearSessionNotice();
 
     const parsed = loginSchema.safeParse({ email, password });
     if (!parsed.success) {
@@ -47,7 +73,7 @@ export function LoginPage() {
 
     try {
       await login(parsed.data);
-      navigate('/', { replace: true });
+      navigate(redirectTarget, { replace: true });
     } catch (err) {
       if (err instanceof ApiClientError) {
         setServerError(err.message);
@@ -75,9 +101,19 @@ export function LoginPage() {
             Sign in to Krikbuzz Live
           </h1>
           <p className="text-sm text-slate-400">
-            Use Google or your verified email and password.
+            Sign in as a fan or admin to enter the live match centre.
           </p>
         </div>
+
+        {sessionNotice && !serverError && (
+          <div
+            role="status"
+            className="mt-5 flex items-start gap-2.5 rounded-xl border border-amber-500/35 bg-amber-500/10 p-3.5 text-sm text-amber-200"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+            <span>{sessionNotice}</span>
+          </div>
+        )}
 
         {serverError && (
           <div
@@ -106,7 +142,7 @@ export function LoginPage() {
 
         <div className="mt-6">
           <GoogleAuthButton
-            onSuccessRedirect={() => navigate('/', { replace: true })}
+            onSuccessRedirect={() => navigate(redirectTarget, { replace: true })}
             onErrorMessage={(msg) => {
               setNeedsVerification(false);
               setServerError(msg);

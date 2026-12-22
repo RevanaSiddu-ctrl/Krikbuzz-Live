@@ -47,15 +47,14 @@
 - Non-blocking asynchronous ball commentary (`apps/api/src/modules/ai/commentary.service.ts`) generating one concise line from actual ball data, persisting to `BallEvent.commentary`, broadcasting `type: "commentary"` over WS, and falling back deterministically on slow/failed AI calls without blocking the simulator
 - Grounded Ask the Match endpoint (`POST /api/matches/:id/ask`, `apps/api/src/modules/ai/askMatch.service.ts`) computing exact stats from stored DB records, blocking prompt injections & arbitrary SQL, refusing unknown players & unsupported topics, and post-validating any LLM response against stored facts
 
-## Implemented Features (Frontend Match Listing & Navigation)
-- Dynamic mobile-first Match Listing homepage (`/` and `/matches`, `apps/web/src/pages/MatchesPage.tsx` + `apps/web/src/components/MatchCard.tsx`) fetching from `GET /api/matches`
-- Dynamic match centre routing (`/matches/:matchId`, `apps/web/src/pages/MatchDetailPage.tsx`) using React Router `useParams()` without hardcoded match IDs
-- Live WebSocket streaming & reconnect replay (`apps/web/src/lib/ws.ts`, Vite `/ws` proxy in `apps/web/vite.config.ts`) with `seq` deduplication, loading/empty/error/not-found/connecting/disconnected states
-- Preserved M1 Auth & RBAC Verification Console at `/account`
+## Implemented Features (Frontend Match Listing, Auth Gating & Live Updates)
+- Route protection (`apps/web/src/components/RequireAuth.tsx`): redirects unauthenticated users from `/`, `/matches`, `/matches/:matchId`, `/account`, and `/admin` to `/login`, restores intended destination after login, handles logout and expired JWT `401` redirects
+- Role-aware navigation (`Navbar.tsx`) and admin match console (`/admin`, `AdminPage.tsx`) backed by server `authorizeRole('admin')` middleware
+- Instant zero-polling WebSocket updates on `/matches` and `/matches/:matchId`: derives live scoreboards (`runs`, `wickets`, `overs`, `runRate`, `battingCard`, `bowlingCard`) synchronously in memory via `@krikbuzz/shared` `deriveInningsScorecard`, updates AI commentary (`type: "commentary"`), live fan chat (`type: "chat"`), and prediction leaderboards (`type: "leaderboard_updated"`), and displays `Live` / `Reconnecting` / `Disconnected` states with `since=<lastSeq>` reconnect replay
 
 ## Tested Features
-- **M1 Backend (`apps/api/src/modules/auth/auth.test.ts`):** 16/16 passing
-- **Frontend UI (`apps/web/src/App.test.tsx`):** 6/6 passing (dynamic match list, navigation without hardcoding, empty/API error retry, 404 match not found, WS live updates/dedup/reconnect, M1 signup/verify/RBAC)
+- **Backend (`apps/api`):** 39/39 passing across 6 suites (`auth`, `matches`, `realtime`, `predictions`, `chat`, `ai`)
+- **Frontend (`apps/web/src/App.test.tsx`):** 5/5 passing (unauthenticated redirects & destination restore, fan vs admin role gating, instant WS scoreboard/commentary/chat updates & reconnect replay without duplicates, logout & expired JWT handling, signup validation/verification)
 - **M2 Backend (`apps/api/src/modules/matches/match.test.ts`):** 4/4 passing
 - **M3 Backend (`apps/api/src/modules/realtime/realtime.test.ts`):** 5/5 passing (50-client WS benchmark: avg `2.60–5.16ms`, P95 `4–10ms`, max `5–12ms`, `0` missing, `0` duplicates)
 - **M4 Backend (`apps/api/src/modules/predictions/prediction.test.ts`):** 4/4 passing

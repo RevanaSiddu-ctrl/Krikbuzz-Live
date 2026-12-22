@@ -91,7 +91,7 @@ export function VerifyEmailPage() {
             </p>
             <div className="flex flex-col gap-2.5 pt-3">
               <Link
-                to="/"
+                to="/matches"
                 className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-5 py-3 text-sm font-semibold text-pitch-950 shadow-emeraldGlow transition hover:bg-emerald-400"
               >
                 Continue to Match Centre

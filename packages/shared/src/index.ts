@@ -339,6 +339,13 @@ export interface WsChatMessage {
   message: ChatMessageDto;
 }
 
+export interface WsLeaderboardUpdatedMessage {
+  type: 'leaderboard_updated';
+  matchId: string;
+  inningsNumber: number;
+  overNumber: number;
+}
+
 export interface WsErrorMessage {
   type: 'error';
   code: string;
@@ -350,6 +357,7 @@ export type ServerWsMessage =
   | WsReplayCompleteMessage
   | WsCommentaryMessage
   | WsChatMessage
+  | WsLeaderboardUpdatedMessage
   | WsErrorMessage;
 
 // ============================================================================
@@ -433,3 +441,9 @@ export type AskMatchInput = z.infer<typeof askMatchSchema>;
 export interface AskMatchResponse {
   answer: string;
 }
+
+export {
+  formatOvers,
+  deriveInningsScorecard,
+  type InningsMetaInput,
+} from './cricket.js';

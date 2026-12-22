@@ -1,21 +1,34 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   Activity,
   AlertTriangle,
   ArrowLeft,
+  Bot,
+  Loader2,
   MapPin,
+  MessageSquare,
   Radio,
   RefreshCw,
+  Send,
+  ShieldCheck,
+  Target,
   Trophy,
   Wifi,
   WifiOff,
 } from 'lucide-react';
-import type {
-  BallEventDto,
-  MatchDetailDto,
-  ServerWsMessage,
+import {
+  deriveInningsScorecard,
+  PREDICTION_BUCKETS,
+  type BallEventDto,
+  type ChatMessageDto,
+  type LeaderboardEntryDto,
+  type MatchDetailDto,
+  type PredictionBucket,
+  type PredictionDto,
+  type ServerWsMessage,
 } from '@krikbuzz/shared';
+import { useAuth } from '../context/AuthContext';
 import { ApiClientError, apiClient } from '../lib/api';
 import { buildMatchWsUrl, mergeBallEvents } from '../lib/ws';
 
@@ -25,7 +38,8 @@ type PageState =
   | { status: 'error'; message: string }
   | { status: 'ready'; match: MatchDetailDto };
 
-type WsConnectionStatus = 'connecting' | 'connected' | 'disconnected';
+type WsConnectionStatus = 'connecting' | 'live' | 'reconnecting' | 'disconnected';
+type InteractiveTab = 'chat' | 'predictions' | 'ask';
 
 function getBallBadgeStyle(ball: BallEventDto): string {
   if (ball.isWicket) {
@@ -52,14 +66,101 @@ function getBallBadgeText(ball: BallEventDto): string {
   return String(ball.runsOffBat);
 }
 
+/**
+ * Re-derives live innings scorecards immediately in memory when a WebSocket
+ * ball arrives so runs, wickets, overs, RR, batting, and bowling update in 0ms.
+ */
+function applyBallsToMatchDetail(
+  match: MatchDetailDto,
+  allBalls: BallEventDto[],
+): { match: MatchDetailDto; needsServerMetadataSync: boolean } {
+  if (allBalls.length === 0) {
+    return { match, needsServerMetadataSync: false };
+  }
+
+  const latestBall = allBalls[allBalls.length - 1]!;
+  if (latestBall.cycle > match.currentCycle) {
+    return { match, needsServerMetadataSync: true };
+  }
+
+  const cycleBalls = allBalls.filter((b) => b.cycle === match.currentCycle);
+  const maxSeq = Math.max(match.lastSeq, latestBall.seq);
+
+  const updatedInnings = match.innings.map((inn) => {
+    const innBalls = cycleBalls.filter((b) => b.inningsNumber === inn.inningsNumber);
+    return deriveInningsScorecard(
+      {
+        id: inn.id,
+        inningsNumber: inn.inningsNumber,
+        battingTeam: inn.battingTeam,
+        bowlingTeam: inn.bowlingTeam,
+        status: inn.status,
+        targetRuns: inn.targetRuns,
+      },
+      innBalls,
+    );
+  });
+
+  const needsInningsSync = !match.innings.some(
+    (inn) => inn.inningsNumber === latestBall.inningsNumber,
+  );
+  const activeDerived = updatedInnings.find(
+    (i) => i.inningsNumber === latestBall.inningsNumber,
+  );
+  const maybeEnded =
+    activeDerived !== undefined &&
+    (activeDerived.legalBalls >= match.oversLimit * 6 ||
+      activeDerived.wickets >= 10 ||
+      (activeDerived.targetRuns !== null &&
+        activeDerived.totalRuns >= activeDerived.targetRuns));
+
+  return {
+    match: {
+      ...match,
+      lastSeq: maxSeq,
+      currentInningsNumber: Math.max(
+        match.currentInningsNumber,
+        latestBall.inningsNumber,
+      ),
+      innings: updatedInnings,
+    },
+    needsServerMetadataSync: needsInningsSync || maybeEnded,
+  };
+}
+
 export function MatchDetailPage() {
   const { matchId } = useParams<{ matchId: string }>();
   const resolvedMatchId = matchId?.trim() ?? '';
+  const { user, token } = useAuth();
 
   const [pageState, setPageState] = useState<PageState>({ status: 'loading' });
   const [balls, setBalls] = useState<BallEventDto[]>([]);
   const [wsStatus, setWsStatus] = useState<WsConnectionStatus>('connecting');
   const [reconnectTrigger, setReconnectTrigger] = useState(0);
+  const [activeTab, setActiveTab] = useState<InteractiveTab>('chat');
+
+  // Chat state
+  const [chatMessages, setChatMessages] = useState<ChatMessageDto[]>([]);
+  const [chatInput, setChatInput] = useState('');
+  const [chatError, setChatError] = useState<string | null>(null);
+  const [chatSending, setChatSending] = useState(false);
+
+  // Predictions & Leaderboard state
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntryDto[]>([]);
+  const [myPredictions, setMyPredictions] = useState<PredictionDto[]>([]);
+  const [predOver, setPredOver] = useState(1);
+  const [predBucket, setPredBucket] = useState<PredictionBucket>('6-10');
+  const [predSubmitting, setPredSubmitting] = useState(false);
+  const [predFeedback, setPredFeedback] = useState<{
+    kind: 'success' | 'error';
+    message: string;
+  } | null>(null);
+
+  // Ask the Match state
+  const [askQuestion, setAskQuestion] = useState('');
+  const [askAnswer, setAskAnswer] = useState<string | null>(null);
+  const [askError, setAskError] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
 
   const lastSeqRef = useRef<number>(0);
   const wsRef = useRef<WebSocket | null>(null);
@@ -89,6 +190,24 @@ export function MatchDetailPage() {
     }
   }, []);
 
+  const refreshPredictionsAndLeaderboard = useCallback(
+    async (id: string) => {
+      try {
+        const [lbRes, predRes] = await Promise.all([
+          apiClient.getMatchLeaderboard(id),
+          token
+            ? apiClient.getMyPredictions(id, token)
+            : Promise.resolve({ matchId: id, predictions: [] }),
+        ]);
+        setLeaderboard(lbRes.leaderboard);
+        setMyPredictions(predRes.predictions);
+      } catch {
+        // Non-fatal
+      }
+    },
+    [token],
+  );
+
   const loadInitialMatch = useCallback(async () => {
     if (!resolvedMatchId) {
       setPageState({ status: 'not_found', message: 'Match ID is missing.' });
@@ -100,9 +219,14 @@ export function MatchDetailPage() {
     lastSeqRef.current = 0;
 
     try {
-      const [matchRes, ballsRes] = await Promise.all([
+      const [matchRes, ballsRes, chatRes, lbRes, predRes] = await Promise.all([
         apiClient.getMatch(resolvedMatchId),
         apiClient.getMatchBalls(resolvedMatchId, 0),
+        apiClient.getMatchChat(resolvedMatchId),
+        apiClient.getMatchLeaderboard(resolvedMatchId),
+        token
+          ? apiClient.getMyPredictions(resolvedMatchId, token)
+          : Promise.resolve({ matchId: resolvedMatchId, predictions: [] }),
       ]);
 
       const merged = mergeBallEvents([], ballsRes.balls);
@@ -112,7 +236,21 @@ export function MatchDetailPage() {
           : matchRes.match.lastSeq;
       lastSeqRef.current = maxSeq;
 
+      const activeInn = matchRes.match.innings.find(
+        (i) => i.inningsNumber === matchRes.match.currentInningsNumber,
+      );
+      if (activeInn) {
+        const nextOpenOver = Math.min(
+          matchRes.match.oversLimit,
+          Math.floor(activeInn.legalBalls / 6) + 2,
+        );
+        setPredOver(nextOpenOver);
+      }
+
       setBalls(merged);
+      setChatMessages(chatRes.messages);
+      setLeaderboard(lbRes.leaderboard);
+      setMyPredictions(predRes.predictions);
       setPageState({ status: 'ready', match: matchRes.match });
     } catch (err) {
       if (err instanceof ApiClientError && err.status === 404) {
@@ -127,7 +265,7 @@ export function MatchDetailPage() {
         });
       }
     }
-  }, [resolvedMatchId]);
+  }, [resolvedMatchId, token]);
 
   useEffect(() => {
     void loadInitialMatch();
@@ -148,7 +286,7 @@ export function MatchDetailPage() {
     const connect = () => {
       if (disposed) return;
 
-      setWsStatus('connecting');
+      setWsStatus(reconnectAttempt > 0 ? 'reconnecting' : 'connecting');
       const wsUrl = buildMatchWsUrl(activeMatchId, lastSeqRef.current);
       const socket = new WebSocket(wsUrl);
       wsRef.current = socket;
@@ -159,7 +297,7 @@ export function MatchDetailPage() {
           return;
         }
         reconnectAttempt = 0;
-        setWsStatus('connected');
+        setWsStatus('live');
       };
 
       socket.onmessage = (event) => {
@@ -171,8 +309,19 @@ export function MatchDetailPage() {
             if (payload.ball.seq > lastSeqRef.current) {
               lastSeqRef.current = payload.ball.seq;
             }
-            setBalls((prev) => mergeBallEvents(prev, [payload.ball]));
-            void refreshMatchScorecard(activeMatchId);
+            setBalls((prevBalls) => {
+              const nextBalls = mergeBallEvents(prevBalls, [payload.ball]);
+              setPageState((prevPage) => {
+                if (prevPage.status !== 'ready') return prevPage;
+                const { match: derivedMatch, needsServerMetadataSync } =
+                  applyBallsToMatchDetail(prevPage.match, nextBalls);
+                if (needsServerMetadataSync) {
+                  void refreshMatchScorecard(activeMatchId);
+                }
+                return { status: 'ready', match: derivedMatch };
+              });
+              return nextBalls;
+            });
           } else if (payload.type === 'commentary') {
             setBalls((prev) =>
               prev.map((b) =>
@@ -181,6 +330,14 @@ export function MatchDetailPage() {
                   : b,
               ),
             );
+          } else if (payload.type === 'chat') {
+            setChatMessages((prev) =>
+              prev.some((m) => m.id === payload.message.id)
+                ? prev
+                : [...prev, payload.message],
+            );
+          } else if (payload.type === 'leaderboard_updated') {
+            void refreshPredictionsAndLeaderboard(activeMatchId);
           }
         } catch {
           // Ignore malformed WS frame
@@ -199,9 +356,9 @@ export function MatchDetailPage() {
         }
         if (disposed) return;
 
-        setWsStatus('disconnected');
-        const delayMs = Math.min(1000 * 2 ** reconnectAttempt, 8000);
         reconnectAttempt += 1;
+        setWsStatus(reconnectAttempt <= 1 ? 'disconnected' : 'reconnecting');
+        const delayMs = Math.min(1000 * 2 ** (reconnectAttempt - 1), 8000);
         reconnectTimerRef.current = window.setTimeout(() => {
           connect();
         }, delayMs);
@@ -221,7 +378,12 @@ export function MatchDetailPage() {
         wsRef.current = null;
       }
     };
-  }, [readyMatchId, reconnectTrigger, refreshMatchScorecard]);
+  }, [
+    readyMatchId,
+    reconnectTrigger,
+    refreshMatchScorecard,
+    refreshPredictionsAndLeaderboard,
+  ]);
 
   function handleManualReconnect() {
     if (reconnectTimerRef.current !== null) {
@@ -232,7 +394,80 @@ export function MatchDetailPage() {
       wsRef.current.close();
       wsRef.current = null;
     }
+    setWsStatus('reconnecting');
     setReconnectTrigger((n) => n + 1);
+  }
+
+  async function handleSendChat(e: FormEvent) {
+    e.preventDefault();
+    if (!token || !readyMatchId) return;
+    setChatError(null);
+    setChatSending(true);
+    try {
+      const res = await apiClient.sendMatchChat(readyMatchId, chatInput, token);
+      setChatInput('');
+      setChatMessages((prev) =>
+        prev.some((m) => m.id === res.message.id) ? prev : [...prev, res.message],
+      );
+    } catch (err) {
+      setChatError(
+        err instanceof ApiClientError
+          ? err.message
+          : 'Unable to send chat message.',
+      );
+    } finally {
+      setChatSending(false);
+    }
+  }
+
+  async function handleSubmitPrediction(e: FormEvent) {
+    e.preventDefault();
+    if (!token || !readyMatchId || pageState.status !== 'ready') return;
+    setPredFeedback(null);
+    setPredSubmitting(true);
+    try {
+      const res = await apiClient.submitPrediction(
+        readyMatchId,
+        {
+          inningsNumber: pageState.match.currentInningsNumber,
+          overNumber: predOver,
+          bucket: predBucket,
+        },
+        token,
+      );
+      setPredFeedback({
+        kind: 'success',
+        message: `Locked prediction ${res.prediction.bucket} for Over ${res.prediction.overNumber}.`,
+      });
+      await refreshPredictionsAndLeaderboard(readyMatchId);
+    } catch (err) {
+      setPredFeedback({
+        kind: 'error',
+        message:
+          err instanceof ApiClientError
+            ? err.message
+            : 'Unable to submit prediction.',
+      });
+    } finally {
+      setPredSubmitting(false);
+    }
+  }
+
+  async function handleAskMatch(e: FormEvent) {
+    e.preventDefault();
+    if (!readyMatchId) return;
+    setAskError(null);
+    setAsking(true);
+    try {
+      const res = await apiClient.askMatch(readyMatchId, askQuestion);
+      setAskAnswer(res.answer);
+    } catch (err) {
+      setAskError(
+        err instanceof ApiClientError ? err.message : 'Unable to query match.',
+      );
+    } finally {
+      setAsking(false);
+    }
   }
 
   if (pageState.status === 'loading') {
@@ -312,48 +547,62 @@ export function MatchDetailPage() {
   const isLive = match.status.trim().toLowerCase() === 'live';
   const currentCycleBalls = balls.filter((b) => b.cycle === match.currentCycle);
   const orderedBallsNewestFirst = [...currentCycleBalls].reverse();
+  const visibleFeedBalls = orderedBallsNewestFirst.slice(0, 60);
 
   return (
-    <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-8">
-      {/* Top Breadcrumb + WebSocket Connection Badge */}
+    <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
+      {/* Top Breadcrumb + WebSocket Connection Badge + Admin shortcut */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Link
-          to="/matches"
-          className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-pitch-900 px-3.5 py-2 text-xs font-medium text-slate-300 transition hover:border-white/25 hover:text-white"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          All Matches
-        </Link>
+        <div className="flex items-center gap-2.5">
+          <Link
+            to="/matches"
+            className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-pitch-900 px-3.5 py-2 text-xs font-medium text-slate-300 transition hover:border-white/25 hover:text-white"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            All Matches
+          </Link>
+
+          {user?.role === 'admin' && (
+            <Link
+              to="/admin"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/20"
+            >
+              <ShieldCheck className="h-3.5 w-3.5 text-amber-400" />
+              Add Delivery
+            </Link>
+          )}
+        </div>
 
         <div className="flex items-center gap-2">
           <div
             data-testid="ws-status-badge"
             className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 font-mono text-xs font-semibold ${
-              wsStatus === 'connected'
+              wsStatus === 'live'
                 ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
-                : wsStatus === 'connecting'
+                : wsStatus === 'connecting' || wsStatus === 'reconnecting'
                   ? 'border-amber-500/35 bg-amber-500/10 text-amber-300'
                   : 'border-red-500/35 bg-red-500/10 text-red-300'
             }`}
           >
-            {wsStatus === 'connected' ? (
+            {wsStatus === 'live' ? (
               <Wifi className="h-3.5 w-3.5" />
-            ) : wsStatus === 'connecting' ? (
+            ) : wsStatus === 'connecting' || wsStatus === 'reconnecting' ? (
               <RefreshCw className="h-3.5 w-3.5 animate-spin" />
             ) : (
               <WifiOff className="h-3.5 w-3.5" />
             )}
             <span>
-              WS:{' '}
-              {wsStatus === 'connected'
-                ? 'LIVE'
-                : wsStatus === 'connecting'
-                  ? 'CONNECTING'
-                  : 'DISCONNECTED'}
+              {wsStatus === 'live'
+                ? 'Live'
+                : wsStatus === 'reconnecting'
+                  ? 'Reconnecting'
+                  : wsStatus === 'connecting'
+                    ? 'Connecting'
+                    : 'Disconnected'}
             </span>
           </div>
 
-          {wsStatus === 'disconnected' && (
+          {(wsStatus === 'disconnected' || wsStatus === 'reconnecting') && (
             <button
               type="button"
               onClick={handleManualReconnect}
@@ -412,7 +661,10 @@ export function MatchDetailPage() {
                 >
                   {activeInnings.totalRuns}/{activeInnings.wickets}
                 </span>
-                <span className="font-mono text-lg text-slate-300">
+                <span
+                  data-testid="live-overs"
+                  className="font-mono text-lg text-slate-300"
+                >
                   ({activeInnings.overs} / {match.oversLimit} ov)
                 </span>
               </div>
@@ -427,7 +679,10 @@ export function MatchDetailPage() {
             <div className="grid grid-cols-3 gap-2.5 md:col-span-5">
               <div className="rounded-xl border border-white/10 bg-pitch-950/80 p-3">
                 <p className="text-[11px] uppercase text-slate-400">Run Rate</p>
-                <p className="mt-1 font-mono text-lg font-bold text-white">
+                <p
+                  data-testid="live-run-rate"
+                  className="mt-1 font-mono text-lg font-bold text-white"
+                >
                   {activeInnings.runRate.toFixed(2)}
                 </p>
               </div>
@@ -546,63 +801,310 @@ export function MatchDetailPage() {
           </section>
         )}
 
-      {/* Live Ball-by-Ball Feed */}
-      <section className="broadcast-card mt-6 p-5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3.5">
-          <div className="flex items-center gap-2">
-            <Activity className="h-4 w-4 text-emerald-400" />
-            <h2 className="font-display text-lg font-bold text-white">
-              Ball-by-Ball Feed
-            </h2>
+      {/* Ball Feed + Live Chat / Predictions / Ask the Match */}
+      <div className="mt-6 grid gap-6 lg:grid-cols-12">
+        {/* Live Ball-by-Ball Commentary Feed */}
+        <section className="broadcast-card p-5 sm:p-6 lg:col-span-7">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3.5">
+            <div className="flex items-center gap-2">
+              <Activity className="h-4 w-4 text-emerald-400" />
+              <h2 className="font-display text-lg font-bold text-white">
+                Ball-by-Ball Feed
+              </h2>
+            </div>
+            <span className="font-mono text-xs text-slate-400">
+              {currentCycleBalls.length} deliver
+              {currentCycleBalls.length === 1 ? 'y' : 'ies'} loaded
+            </span>
           </div>
-          <span className="font-mono text-xs text-slate-400">
-            {currentCycleBalls.length} deliver{currentCycleBalls.length === 1 ? 'y' : 'ies'} loaded
-          </span>
-        </div>
 
-        {orderedBallsNewestFirst.length === 0 ? (
-          <div className="py-10 text-center text-sm text-slate-400">
-            Waiting for the first delivery on the live stream...
-          </div>
-        ) : (
-          <ul className="mt-4 space-y-3" data-testid="ball-feed-list">
-            {orderedBallsNewestFirst.map((ball) => (
-              <li
-                key={ball.seq}
-                className="flex items-start gap-3 rounded-xl border border-white/10 bg-pitch-950/80 p-3.5 transition"
-              >
-                <div className="flex shrink-0 flex-col items-center gap-1">
-                  <span
-                    className={`flex h-9 w-9 items-center justify-center rounded-xl font-mono text-xs font-bold ${getBallBadgeStyle(
-                      ball,
-                    )}`}
-                  >
-                    {getBallBadgeText(ball)}
-                  </span>
-                  <span className="font-mono text-[10px] text-slate-500">
-                    #{ball.seq}
-                  </span>
-                </div>
-
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-mono text-xs font-semibold text-emerald-300">
-                      Ov {ball.overDisplay} · Inn {ball.inningsNumber}
+          {visibleFeedBalls.length === 0 ? (
+            <div className="py-10 text-center text-sm text-slate-400">
+              Waiting for the first delivery on the live stream...
+            </div>
+          ) : (
+            <ul className="mt-4 space-y-3" data-testid="ball-feed-list">
+              {visibleFeedBalls.map((ball) => (
+                <li
+                  key={ball.seq}
+                  className="flex items-start gap-3 rounded-xl border border-white/10 bg-pitch-950/80 p-3.5 transition"
+                >
+                  <div className="flex shrink-0 flex-col items-center gap-1">
+                    <span
+                      className={`flex h-9 w-9 items-center justify-center rounded-xl font-mono text-xs font-bold ${getBallBadgeStyle(
+                        ball,
+                      )}`}
+                    >
+                      {getBallBadgeText(ball)}
                     </span>
-                    <span className="text-xs text-slate-400">
-                      {ball.bowler} to {ball.batter}
+                    <span className="font-mono text-[10px] text-slate-500">
+                      #{ball.seq}
                     </span>
                   </div>
-                  <p className="text-sm leading-relaxed text-slate-200">
-                    {ball.commentary ??
-                      `${ball.bowler} to ${ball.batter}, ${ball.totalRuns} run${ball.totalRuns === 1 ? '' : 's'}.`}
+
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono text-xs font-semibold text-emerald-300">
+                        Ov {ball.overDisplay} · Inn {ball.inningsNumber}
+                      </span>
+                      <span className="text-xs text-slate-400">
+                        {ball.bowler} to {ball.batter}
+                      </span>
+                    </div>
+                    <p className="text-sm leading-relaxed text-slate-200">
+                      {ball.commentary ??
+                        `${ball.bowler} to ${ball.batter}, ${ball.totalRuns} run${ball.totalRuns === 1 ? '' : 's'}.`}
+                    </p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        {/* Interactive Realtime Match Centre Panels */}
+        <aside className="broadcast-card flex flex-col p-5 lg:col-span-5">
+          <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-white/10 bg-pitch-950 p-1">
+            {[
+              { id: 'chat' as const, label: 'Chat', icon: MessageSquare },
+              { id: 'predictions' as const, label: 'Predict', icon: Target },
+              { id: 'ask' as const, label: 'Ask AI', icon: Bot },
+            ].map((tab) => {
+              const Icon = tab.icon;
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-semibold transition ${
+                    active
+                      ? 'bg-emerald-500 text-pitch-950'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {activeTab === 'chat' && (
+            <div className="mt-4 flex flex-1 flex-col gap-3">
+              <div className="max-h-72 flex-1 space-y-2 overflow-y-auto pr-1">
+                {chatMessages.length === 0 ? (
+                  <p className="py-8 text-center text-xs text-slate-400">
+                    No fan messages yet. Start the stadium conversation!
                   </p>
+                ) : (
+                  chatMessages.map((msg) => (
+                    <div
+                      key={msg.id}
+                      className="rounded-xl border border-white/10 bg-pitch-950/90 px-3 py-2 text-xs"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-emerald-300">
+                          {msg.userName}
+                        </span>
+                        <span className="font-mono text-[10px] uppercase text-slate-500">
+                          {msg.userRole}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-slate-200">{msg.content}</p>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {chatError && (
+                <p role="alert" className="text-xs font-medium text-red-300">
+                  {chatError}
+                </p>
+              )}
+
+              <form onSubmit={handleSendChat} className="flex gap-2">
+                <input
+                  type="text"
+                  value={chatInput}
+                  onChange={(e) => setChatInput(e.target.value)}
+                  placeholder="Cheer responsibly (max 5 msgs / 10s)..."
+                  disabled={chatSending}
+                  className="min-w-0 flex-1 rounded-xl border border-white/10 bg-pitch-950 px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-emerald-400 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={chatSending || !chatInput.trim()}
+                  aria-label="Send chat message"
+                  className="inline-flex items-center justify-center rounded-xl bg-emerald-500 px-3.5 py-2 text-pitch-950 transition hover:bg-emerald-400 disabled:opacity-50"
+                >
+                  {chatSending ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Send className="h-4 w-4" />
+                  )}
+                </button>
+              </form>
+            </div>
+          )}
+
+          {activeTab === 'predictions' && (
+            <div className="mt-4 space-y-4">
+              <form onSubmit={handleSubmitPrediction} className="space-y-3">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label
+                      htmlFor="pred-over"
+                      className="block text-[11px] font-medium text-slate-400"
+                    >
+                      Over (Inn {match.currentInningsNumber})
+                    </label>
+                    <input
+                      id="pred-over"
+                      type="number"
+                      min={1}
+                      max={match.oversLimit}
+                      value={predOver}
+                      onChange={(e) => setPredOver(Number(e.target.value))}
+                      className="mt-1 w-full rounded-xl border border-white/10 bg-pitch-950 px-3 py-2 text-xs text-white"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="pred-bucket"
+                      className="block text-[11px] font-medium text-slate-400"
+                    >
+                      Runs Bucket
+                    </label>
+                    <select
+                      id="pred-bucket"
+                      value={predBucket}
+                      onChange={(e) =>
+                        setPredBucket(e.target.value as PredictionBucket)
+                      }
+                      className="mt-1 w-full rounded-xl border border-white/10 bg-pitch-950 px-3 py-2 text-xs text-white"
+                    >
+                      {PREDICTION_BUCKETS.map((b) => (
+                        <option key={b} value={b}>
+                          {b} runs
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+
+                {predFeedback && (
+                  <p
+                    className={`text-xs ${
+                      predFeedback.kind === 'success'
+                        ? 'text-emerald-300'
+                        : 'text-red-300'
+                    }`}
+                  >
+                    {predFeedback.message}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={predSubmitting}
+                  className="w-full rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-pitch-950 transition hover:bg-emerald-400 disabled:opacity-60"
+                >
+                  {predSubmitting ? 'Submitting...' : 'Lock Over Prediction'}
+                </button>
+              </form>
+
+              <div className="border-t border-white/10 pt-3">
+                <h3 className="font-mono text-[11px] uppercase tracking-wider text-slate-400">
+                  Leaderboard ({leaderboard.length})
+                </h3>
+                {leaderboard.length === 0 ? (
+                  <p className="mt-2 text-xs text-slate-500">
+                    No scored predictions yet.
+                  </p>
+                ) : (
+                  <ul className="mt-2 space-y-1.5">
+                    {leaderboard.slice(0, 6).map((entry) => (
+                      <li
+                        key={entry.userId}
+                        className="flex items-center justify-between rounded-lg bg-pitch-950 px-3 py-2 text-xs"
+                      >
+                        <span className="text-slate-200">
+                          <span className="mr-2 font-mono text-emerald-400">
+                            #{entry.rank}
+                          </span>
+                          {entry.userName}
+                        </span>
+                        <span className="font-mono font-bold text-white">
+                          {entry.totalPoints} pts
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              {myPredictions.length > 0 && (
+                <div className="border-t border-white/10 pt-3">
+                  <h3 className="font-mono text-[11px] uppercase tracking-wider text-slate-400">
+                    Your Predictions ({myPredictions.length})
+                  </h3>
+                  <ul className="mt-2 space-y-1">
+                    {myPredictions.slice(-4).map((p) => (
+                      <li
+                        key={p.id}
+                        className="flex items-center justify-between text-xs text-slate-300"
+                      >
+                        <span>
+                          Inn {p.inningsNumber} Ov {p.overNumber}: {p.bucket}
+                        </span>
+                        <span className="font-mono text-emerald-300">
+                          {p.pointsAwarded !== null ? `${p.pointsAwarded} pts` : 'Pending'}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
+
+          {activeTab === 'ask' && (
+            <div className="mt-4 flex flex-1 flex-col gap-3">
+              <p className="text-xs text-slate-400">
+                Ask grounded questions answered strictly from stored match statistics.
+              </p>
+              <form onSubmit={handleAskMatch} className="flex gap-2">
+                <input
+                  type="text"
+                  value={askQuestion}
+                  onChange={(e) => setAskQuestion(e.target.value)}
+                  placeholder="e.g. Who is the top scorer?"
+                  disabled={asking}
+                  className="min-w-0 flex-1 rounded-xl border border-white/10 bg-pitch-950 px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-emerald-400 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={asking || !askQuestion.trim()}
+                  className="rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-pitch-950 transition hover:bg-emerald-400 disabled:opacity-50"
+                >
+                  {asking ? 'Asking...' : 'Ask'}
+                </button>
+              </form>
+              {askError && (
+                <p role="alert" className="text-xs text-red-300">
+                  {askError}
+                </p>
+              )}
+              {askAnswer && (
+                <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-3 text-xs leading-relaxed text-slate-200">
+                  {askAnswer}
+                </div>
+              )}
+            </div>
+          )}
+        </aside>
+      </div>
     </main>
   );
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { LogOut, Menu, Radio, ShieldCheck, User, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { apiClient } from '../lib/api';
@@ -7,6 +7,7 @@ import { apiClient } from '../lib/api';
 export function Navbar() {
   const { user, logout } = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [apiOnline, setApiOnline] = useState<'checking' | 'online' | 'offline'>('checking');
 
@@ -34,11 +35,16 @@ export function Navbar() {
     setMobileMenuOpen(false);
   }, [location.pathname]);
 
+  function handleLogout() {
+    logout();
+    navigate('/login', { replace: true });
+  }
+
   return (
     <header className="sticky top-0 z-40 border-b border-white/10 bg-pitch-950/90 backdrop-blur-xl">
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
         <Link
-          to="/"
+          to={user ? '/matches' : '/login'}
           className="group flex items-center gap-3 focus:outline-none"
           aria-label="Krikbuzz Live home"
         >
@@ -61,17 +67,34 @@ export function Navbar() {
         </Link>
 
         {/* Desktop Nav */}
-        <nav className="hidden items-center gap-4 md:flex" aria-label="Primary navigation">
-          <Link
-            to="/matches"
-            className={`rounded-xl px-3.5 py-2 text-sm font-medium transition ${
-              location.pathname === '/' || location.pathname.startsWith('/matches')
-                ? 'bg-white/10 text-white'
-                : 'text-slate-300 hover:bg-white/5 hover:text-white'
-            }`}
-          >
-            Matches
-          </Link>
+        <nav className="hidden items-center gap-3 md:flex" aria-label="Primary navigation">
+          {user && (
+            <>
+              <Link
+                to="/matches"
+                className={`rounded-xl px-3.5 py-2 text-sm font-medium transition ${
+                  location.pathname === '/' || location.pathname.startsWith('/matches')
+                    ? 'bg-white/10 text-white'
+                    : 'text-slate-300 hover:bg-white/5 hover:text-white'
+                }`}
+              >
+                Matches
+              </Link>
+              {user.role === 'admin' && (
+                <Link
+                  to="/admin"
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-medium transition ${
+                    location.pathname.startsWith('/admin')
+                      ? 'bg-amber-500/20 text-amber-200 ring-1 ring-amber-500/40'
+                      : 'text-amber-300 hover:bg-amber-500/10'
+                  }`}
+                >
+                  <ShieldCheck className="h-4 w-4" />
+                  Admin
+                </Link>
+              )}
+            </>
+          )}
 
           <div
             className="flex items-center gap-2 rounded-full border border-white/10 bg-pitch-900 px-3 py-1.5 text-xs"
@@ -97,7 +120,7 @@ export function Navbar() {
           </div>
 
           {user ? (
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2.5">
               <Link
                 to="/account"
                 className="flex items-center gap-2 rounded-xl border border-white/10 bg-pitch-900 px-3 py-1.5 transition hover:border-emerald-400/40"
@@ -121,7 +144,7 @@ export function Navbar() {
               </Link>
               <button
                 type="button"
-                onClick={logout}
+                onClick={handleLogout}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-pitch-850 px-3.5 py-2 text-sm font-medium text-slate-200 transition hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-200"
               >
                 <LogOut className="h-4 w-4" />
@@ -166,13 +189,26 @@ export function Navbar() {
       {mobileMenuOpen && (
         <div className="border-t border-white/10 bg-pitch-900 px-4 py-4 md:hidden">
           <div className="flex flex-col gap-3">
-            <Link
-              to="/matches"
-              className="flex items-center justify-between rounded-xl border border-white/10 bg-pitch-950 px-3.5 py-2.5 text-sm font-medium text-white"
-            >
-              <span>Live Matches</span>
-              <span className="font-mono text-xs text-emerald-400">Browse →</span>
-            </Link>
+            {user && (
+              <>
+                <Link
+                  to="/matches"
+                  className="flex items-center justify-between rounded-xl border border-white/10 bg-pitch-950 px-3.5 py-2.5 text-sm font-medium text-white"
+                >
+                  <span>Live Matches</span>
+                  <span className="font-mono text-xs text-emerald-400">Browse →</span>
+                </Link>
+                {user.role === 'admin' && (
+                  <Link
+                    to="/admin"
+                    className="flex items-center justify-between rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-sm font-medium text-amber-200"
+                  >
+                    <span>Admin Match Director</span>
+                    <ShieldCheck className="h-4 w-4 text-amber-400" />
+                  </Link>
+                )}
+              </>
+            )}
 
             <div className="flex items-center justify-between rounded-xl border border-white/10 bg-pitch-950 px-3 py-2 text-xs">
               <span className="text-slate-400">Backend Health</span>
@@ -212,7 +248,7 @@ export function Navbar() {
                 </Link>
                 <button
                   type="button"
-                  onClick={logout}
+                  onClick={handleLogout}
                   className="flex w-full items-center justify-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-2.5 text-sm font-medium text-red-200"
                 >
                   <LogOut className="h-4 w-4" />

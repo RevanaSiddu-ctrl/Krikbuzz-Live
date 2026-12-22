@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import type { LoginInput, PublicUser, SignupInput } from '@krikbuzz/shared';
-import { ApiClientError, apiClient } from '../lib/api';
+import { ApiClientError, apiClient, setUnauthorizedHandler } from '../lib/api';
 
 const TOKEN_STORAGE_KEY = 'krikbuzz_live_token';
 const PENDING_EMAIL_STORAGE_KEY = 'krikbuzz_pending_verification_email';
@@ -12,6 +12,8 @@ interface AuthContextValue {
   googleClientId: string | null;
   emailConfigured: boolean;
   pendingVerificationEmail: string | null;
+  sessionNotice: string | null;
+  clearSessionNotice: () => void;
   setPendingVerificationEmail: (email: string | null) => void;
   login: (input: LoginInput) => Promise<PublicUser>;
   loginWithGoogle: (idToken: string) => Promise<PublicUser>;
@@ -44,6 +46,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [pendingVerificationEmail, setPendingEmailState] = useState<string | null>(
     () => sessionStorage.getItem(PENDING_EMAIL_STORAGE_KEY),
   );
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
 
   const setPendingVerificationEmail = useCallback((email: string | null) => {
     if (email) {
@@ -54,11 +57,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setPendingEmailState(email);
   }, []);
 
-  const clearSession = useCallback(() => {
+  const clearSession = useCallback((notice?: string) => {
     localStorage.removeItem(TOKEN_STORAGE_KEY);
     setToken(null);
     setUser(null);
+    if (notice) {
+      setSessionNotice(notice);
+    }
   }, []);
+
+  const clearSessionNotice = useCallback(() => {
+    setSessionNotice(null);
+  }, []);
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      clearSession('Your session expired or is invalid. Please sign in again.');
+    });
+    return () => {
+      setUnauthorizedHandler(null);
+    };
+  }, [clearSession]);
 
   const refreshProfile = useCallback(async (): Promise<PublicUser | null> => {
     const activeToken = localStorage.getItem(TOKEN_STORAGE_KEY);
@@ -77,7 +96,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         err instanceof ApiClientError &&
         (err.status === 401 || err.status === 403)
       ) {
-        clearSession();
+        clearSession('Your session expired or is invalid. Please sign in again.');
       }
       return null;
     }
@@ -116,7 +135,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       })
       .catch(() => {
         if (!active) return;
-        clearSession();
+        clearSession('Your previous session expired. Please sign in again.');
       })
       .finally(() => {
         if (active) setIsInitializing(false);
@@ -133,6 +152,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       localStorage.setItem(TOKEN_STORAGE_KEY, res.token);
       setToken(res.token);
       setUser(res.user);
+      setSessionNotice(null);
       setPendingVerificationEmail(null);
       return res.user;
     },
@@ -145,6 +165,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       localStorage.setItem(TOKEN_STORAGE_KEY, res.token);
       setToken(res.token);
       setUser(res.user);
+      setSessionNotice(null);
       setPendingVerificationEmail(null);
       return res.user;
     },
@@ -173,6 +194,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       localStorage.setItem(TOKEN_STORAGE_KEY, res.token);
       setToken(res.token);
       setUser(res.user);
+      setSessionNotice(null);
       setPendingVerificationEmail(null);
       return { message: res.message, user: res.user };
     },
@@ -181,6 +203,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(() => {
     clearSession();
+    setSessionNotice(null);
   }, [clearSession]);
 
   return (
@@ -192,6 +215,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         googleClientId,
         emailConfigured,
         pendingVerificationEmail,
+        sessionNotice,
+        clearSessionNotice,
         setPendingVerificationEmail,
         login,
         loginWithGoogle,
