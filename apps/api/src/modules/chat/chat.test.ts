@@ -18,6 +18,7 @@ const { setGoogleVerifierForTesting } = await import(
   '../../services/googleAuth.service.js'
 );
 const { setEmailProviderForTesting } = await import('../../services/email.service.js');
+const { setAiClientForTesting } = await import('../../services/aiClient.service.js');
 const { setModerationEvaluatorForTesting } = await import(
   '../../services/moderation.service.js'
 );
@@ -55,6 +56,11 @@ describe('M5 Fan Chat, Match Rooms, Rate Limiting & AI Moderation', () => {
 
   beforeEach(async () => {
     resetChatRateLimitsForTesting();
+    setAiClientForTesting({
+      provider: 'custom',
+      isConfigured: () => false,
+      generateText: async () => '',
+    });
     setModerationEvaluatorForTesting(null);
     setEmailProviderForTesting({
       async sendVerificationEmail() {},
@@ -81,6 +87,7 @@ describe('M5 Fan Chat, Match Rooms, Rate Limiting & AI Moderation', () => {
   });
 
   afterAll(async () => {
+    setAiClientForTesting(null);
     setModerationEvaluatorForTesting(null);
     setGoogleVerifierForTesting(null);
     setEmailProviderForTesting(null);

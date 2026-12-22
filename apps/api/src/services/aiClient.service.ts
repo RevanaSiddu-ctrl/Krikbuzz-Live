@@ -24,7 +24,10 @@ export interface AiClient {
  * Qwen3 / reasoning models so downstream JSON parsers and UI consumers get clean text.
  */
 export function stripThinkingTags(raw: string): string {
-  return raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  return raw
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/<think>[\s\S]*$/gi, '')
+    .trim();
 }
 
 export function createOllamaClient(overrides?: {
@@ -59,7 +62,13 @@ export function createOllamaClient(overrides?: {
           ...(options.responseMimeType === 'application/json' ? { format: 'json' } : {}),
           messages: [
             { role: 'system', content: options.systemInstruction },
-            { role: 'user', content: options.userPrompt },
+            {
+              role: 'user',
+              content:
+                !think && model.toLowerCase().includes('qwen3')
+                  ? `/no_think\n${options.userPrompt}`
+                  : options.userPrompt,
+            },
           ],
           options: {
             temperature: options.temperature ?? 0.2,

@@ -129,7 +129,14 @@ const defaultAiCommentaryGenerator: BallCommentaryGenerator = async (
 };
 
 let customCommentaryGenerator: BallCommentaryGenerator | null = null;
-let commentaryWorkerChain: Promise<unknown> = Promise.resolve();
+
+interface MatchCommentaryWorker {
+  chain: Promise<unknown>;
+  pendingCount: number;
+}
+
+const MAX_QUEUED_PER_MATCH = 2;
+const matchCommentaryWorkers = new Map<string, MatchCommentaryWorker>();
 
 export function setCommentaryGeneratorForTesting(
   generator: BallCommentaryGenerator | null,
@@ -137,29 +144,34 @@ export function setCommentaryGeneratorForTesting(
   customCommentaryGenerator = generator;
 }
 
-export async function generateAndPersistBallCommentary(
+async function generateCommentaryLine(
   ball: BallEventDto,
+  useFallbackOnly = false,
 ): Promise<string> {
-  if (ball.commentary && ball.commentary.trim().length > 0) {
-    return ball.commentary;
+  if (useFallbackOnly) {
+    return buildDeterministicCommentary(ball);
   }
 
   const generator = customCommentaryGenerator ?? defaultAiCommentaryGenerator;
-
-  let line: string;
   try {
-    line = await generator(ball);
+    const line = await generator(ball);
     if (!line || !line.trim()) {
-      line = buildDeterministicCommentary(ball);
+      return buildDeterministicCommentary(ball);
     }
+    return line;
   } catch (err) {
     console.warn(
       '[krikbuzz-ai] Commentary generation fallback triggered:',
       err instanceof Error ? err.message : err,
     );
-    line = buildDeterministicCommentary(ball);
+    return buildDeterministicCommentary(ball);
   }
+}
 
+async function persistAndPublishCommentary(
+  ball: BallEventDto,
+  line: string,
+): Promise<string> {
   try {
     const updated = await prisma.ballEvent.updateMany({
       where: { id: ball.id },
@@ -185,16 +197,48 @@ export async function generateAndPersistBallCommentary(
   return line;
 }
 
+export async function generateAndPersistBallCommentary(
+  ball: BallEventDto,
+  options: { useFallbackOnly?: boolean } = {},
+): Promise<string> {
+  if (ball.commentary && ball.commentary.trim().length > 0) {
+    return ball.commentary;
+  }
+
+  const line = await generateCommentaryLine(ball, options.useFallbackOnly);
+  return persistAndPublishCommentary(ball, line);
+}
+
 /**
- * Enqueues commentary generation onto a sequential background worker promise chain
- * so slow or failing Ollama/LLM calls never delay live score delivery or flood local inference.
+ * Enqueues commentary generation per `matchId` so a slow match (e.g., `demo`) never
+ * starves other live matches, and sheds AI backlog (>2 queued balls) onto deterministic
+ * commentary so live commentary frames never fall behind.
  */
 export function scheduleBallCommentary(ball: BallEventDto): Promise<string> {
-  const job = commentaryWorkerChain.then(
-    () => generateAndPersistBallCommentary(ball),
-    () => generateAndPersistBallCommentary(ball),
-  );
-  commentaryWorkerChain = job.catch((err) => {
+  let worker = matchCommentaryWorkers.get(ball.matchId);
+  if (!worker) {
+    worker = { chain: Promise.resolve(), pendingCount: 0 };
+    matchCommentaryWorkers.set(ball.matchId, worker);
+  }
+
+  const shedAiForBacklog = worker.pendingCount >= MAX_QUEUED_PER_MATCH;
+  worker.pendingCount += 1;
+
+  const runTask = async () => {
+    try {
+      return await generateAndPersistBallCommentary(ball, {
+        useFallbackOnly: shedAiForBacklog,
+      });
+    } finally {
+      worker!.pendingCount = Math.max(0, worker!.pendingCount - 1);
+      if (worker!.pendingCount === 0 && matchCommentaryWorkers.get(ball.matchId) === worker) {
+        matchCommentaryWorkers.delete(ball.matchId);
+      }
+    }
+  };
+
+  const job = worker.chain.then(runTask, runTask);
+  worker.chain = job.catch((err) => {
     console.warn(
       '[krikbuzz-ai] Async commentary worker error:',
       err instanceof Error ? err.message : err,

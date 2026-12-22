@@ -13,9 +13,10 @@ process.env.APP_BASE_URL = 'http://localhost:5173';
 
 const { createApp } = await import('../../app.js');
 const { prisma, disconnectDatabase } = await import('../../db/prisma.js');
-const { ensureDemoMatch } = await import('../matches/match.repository.js');
+const { createMatchRecord, ensureDemoMatch } = await import('../matches/match.repository.js');
 const { recordBall } = await import('../matches/match.service.js');
 const { attachWebSocketServer } = await import('../realtime/wsServer.js');
+const { setAiClientForTesting } = await import('../../services/aiClient.service.js');
 const { setCommentaryGeneratorForTesting } = await import('./commentary.service.js');
 const { setAskMatchResponderForTesting } = await import('./askMatch.service.js');
 
@@ -29,6 +30,12 @@ describe('M6 AI Commentary & Grounded Ask the Match Assistant', () => {
   });
 
   beforeEach(async () => {
+    // Isolate unit/integration suite from any host Ollama daemon on :11434
+    setAiClientForTesting({
+      provider: 'custom',
+      isConfigured: () => false,
+      generateText: async () => '',
+    });
     setCommentaryGeneratorForTesting(null);
     setAskMatchResponderForTesting(null);
     await prisma.chatMessage.deleteMany();
@@ -47,6 +54,7 @@ describe('M6 AI Commentary & Grounded Ask the Match Assistant', () => {
   });
 
   afterAll(async () => {
+    setAiClientForTesting(null);
     setCommentaryGeneratorForTesting(null);
     setAskMatchResponderForTesting(null);
     await prisma.ballEvent.deleteMany();
@@ -136,6 +144,84 @@ describe('M6 AI Commentary & Grounded Ask the Match Assistant', () => {
       });
       expect(stored?.commentary).toContain('SIX!');
       expect(stored?.commentary).toContain('Virat Kohli');
+    });
+
+    it('isolates commentary queues per match and sheds excess AI backlog cleanly', async () => {
+      await createMatchRecord({
+        id: 'isolated-m2',
+        title: 'Isolated Match',
+        teamA: 'IND',
+        teamB: 'AUS',
+        teamAShort: 'IND',
+        teamBShort: 'AUS',
+        venue: 'Mumbai',
+        oversLimit: 5,
+      });
+
+      const aiCalls: string[] = [];
+      setCommentaryGeneratorForTesting(async (ball) => {
+        aiCalls.push(`${ball.matchId}:${ball.seq}`);
+        if (ball.matchId === 'demo') {
+          await new Promise((r) => setTimeout(r, 450));
+        } else {
+          await new Promise((r) => setTimeout(r, 20));
+        }
+        return `${ball.overDisplay} AI: ${ball.batter} hits ${ball.totalRuns}.`;
+      });
+
+      // Queue 3 deliveries on 'demo' -> 3rd sheds AI backlog to deterministic fallback while 1st/2nd run slowly
+      await recordBall('demo', {
+        batter: 'Rohit Sharma',
+        nonStriker: 'Virat Kohli',
+        bowler: 'Mitchell Starc',
+        runsOffBat: 1,
+        extraType: 'none',
+        extraRuns: 0,
+        isWicket: false,
+      });
+      await recordBall('demo', {
+        batter: 'Virat Kohli',
+        nonStriker: 'Rohit Sharma',
+        bowler: 'Mitchell Starc',
+        runsOffBat: 2,
+        extraType: 'none',
+        extraRuns: 0,
+        isWicket: false,
+      });
+      const thirdDemo = await recordBall('demo', {
+        batter: 'Rohit Sharma',
+        nonStriker: 'Virat Kohli',
+        bowler: 'Mitchell Starc',
+        runsOffBat: 4,
+        extraType: 'none',
+        extraRuns: 0,
+        isWicket: false,
+      });
+
+      // 'isolated-m2' MUST finish within ~100ms despite 'demo' taking 450ms+
+      const fastOutcome = await recordBall('isolated-m2', {
+        batter: 'Suryakumar Yadav',
+        nonStriker: 'Rohit Sharma',
+        bowler: 'Pat Cummins',
+        runsOffBat: 6,
+        extraType: 'none',
+        extraRuns: 0,
+        isWicket: false,
+      });
+
+      await new Promise((r) => setTimeout(r, 120));
+      const fastStored = await prisma.ballEvent.findUnique({
+        where: { id: fastOutcome.ball.id },
+      });
+      expect(fastStored?.commentary).toContain('AI: Suryakumar Yadav hits 6.');
+
+      // Wait for demo's remaining slow items to flush
+      await new Promise((r) => setTimeout(r, 950));
+      const thirdStored = await prisma.ballEvent.findUnique({
+        where: { id: thirdDemo.ball.id },
+      });
+      expect(thirdStored?.commentary).toContain('FOUR!');
+      expect(aiCalls).not.toContain(`demo:${thirdDemo.ball.seq}`);
     });
   });
 
