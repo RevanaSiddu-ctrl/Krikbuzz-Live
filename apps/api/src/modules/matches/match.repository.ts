@@ -6,7 +6,7 @@ import type {
   RecordBallInput,
   WicketType,
 } from '@krikbuzz/shared';
-import { prisma } from '../../db/prisma.js';
+import { ensureSqliteConfigured, prisma } from '../../db/prisma.js';
 import { BadRequestError, NotFoundError } from '../../utils/errors.js';
 import { DEMO_OVERS_LIMIT, getFixtureForCycle } from './fixtures.js';
 import { computeDeliveryOutcome, deriveInningsScorecard } from './scorecard.js';
@@ -15,12 +15,18 @@ export const DEMO_MATCH_ID = 'demo';
 
 const matchWriteLocks = new Map<string, Promise<unknown>>();
 
-function withMatchWriteLock<T>(
+export function withMatchWriteLock<T>(
   matchId: string,
   fn: () => Promise<T>,
 ): Promise<T> {
   const prev = matchWriteLocks.get(matchId) ?? Promise.resolve();
-  const next = prev.then(fn, fn);
+  const next = prev.then(async () => {
+    await ensureSqliteConfigured();
+    return fn();
+  }, async () => {
+    await ensureSqliteConfigured();
+    return fn();
+  });
   const cleanup = () => {
     if (matchWriteLocks.get(matchId) === tracked) {
       matchWriteLocks.delete(matchId);

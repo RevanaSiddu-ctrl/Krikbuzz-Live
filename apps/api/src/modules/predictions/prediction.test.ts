@@ -300,4 +300,75 @@ describe('M4 Over Predictions, Automatic Scoring & Leaderboard', () => {
       bucket: '11+',
     });
   });
+
+  it('handles 45 concurrent distinct fan predictions + duplicates without SQLite lock timeouts', async () => {
+    await createMatchRecord({
+      id: 'pred-conc',
+      title: 'Concurrent Predictions Match',
+      teamA: 'IND',
+      teamB: 'AUS',
+      teamAShort: 'IND',
+      teamBShort: 'AUS',
+      venue: 'Bengaluru',
+      oversLimit: 5,
+    });
+
+    const tokens = await Promise.all(
+      Array.from({ length: 45 }, async (_, i) => {
+        const user = await prisma.user.create({
+          data: {
+            email: `conc.fan${i + 1}@example.com`,
+            name: `Concurrent Fan ${String(i + 1).padStart(2, '0')}`,
+            emailVerified: true,
+            role: 'fan',
+          },
+        });
+        const { signAccessToken } = await import('../../utils/jwt.js');
+        return signAccessToken(
+          { id: user.id, email: user.email, name: user.name, role: 'fan' },
+          'full',
+        );
+      }),
+    );
+
+    const buckets = ['0-5', '6-10', '11+'] as const;
+    const submitResults = await Promise.all(
+      tokens.map((token, idx) =>
+        request(app)
+          .post('/api/matches/pred-conc/predictions')
+          .set('Authorization', `Bearer ${token}`)
+          .send({ innings: 1, over: 1, bucket: buckets[idx % 3] }),
+      ),
+    );
+
+    expect(submitResults.every((r) => r.status === 201)).toBe(true);
+
+    const dupResults = await Promise.all(
+      tokens.slice(0, 5).map((token) =>
+        request(app)
+          .post('/api/matches/pred-conc/predictions')
+          .set('Authorization', `Bearer ${token}`)
+          .send({ innings: 1, over: 1, bucket: '0-5' }),
+      ),
+    );
+    expect(dupResults.every((r) => r.status === 409)).toBe(true);
+
+    // Complete over 1 (6 balls x 1 run = 6 runs -> '6-10' bucket) and verify all 45 get scored
+    for (let i = 0; i < 6; i += 1) {
+      await recordBall('pred-conc', {
+        batter: 'Rohit',
+        nonStriker: 'Virat',
+        bowler: 'Starc',
+        runsOffBat: 1,
+        extraType: 'none',
+        extraRuns: 0,
+        isWicket: false,
+      });
+    }
+
+    const lbRes = await request(app).get('/api/matches/pred-conc/leaderboard');
+    expect(lbRes.status).toBe(200);
+    expect(lbRes.body.leaderboard).toHaveLength(45);
+    expect(lbRes.body.leaderboard[0].totalPoints).toBe(10);
+  });
 });

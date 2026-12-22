@@ -1,9 +1,11 @@
 import http from 'node:http';
 import { createApp } from './app.js';
 import { config } from './config/env.js';
-import { disconnectDatabase } from './db/prisma.js';
+import { disconnectDatabase, ensureSqliteConfigured } from './db/prisma.js';
 import { startDemoSimulator } from './modules/realtime/demoSimulator.js';
 import { attachWebSocketServer } from './modules/realtime/wsServer.js';
+
+await ensureSqliteConfigured();
 
 const app = createApp();
 const server = http.createServer(app);

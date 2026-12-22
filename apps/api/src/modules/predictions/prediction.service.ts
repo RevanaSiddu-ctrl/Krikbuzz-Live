@@ -11,7 +11,11 @@ import {
   ConflictError,
   NotFoundError,
 } from '../../utils/errors.js';
-import { DEMO_MATCH_ID, ensureDemoMatch } from '../matches/match.repository.js';
+import {
+  DEMO_MATCH_ID,
+  ensureDemoMatch,
+  withMatchWriteLock,
+} from '../matches/match.repository.js';
 import { runsToBucket, scorePredictionBucket } from './prediction.scoring.js';
 
 function toPredictionDto(row: {
@@ -53,9 +57,9 @@ export async function submitPrediction(
     await ensureDemoMatch();
   }
 
-  try {
-    const created = await prisma.$transaction(async (tx) => {
-      const match = await tx.match.findUnique({
+  return withMatchWriteLock(matchId, async () => {
+    try {
+      const match = await prisma.match.findUnique({
         where: { id: matchId },
       });
       if (!match) {
@@ -82,7 +86,7 @@ export async function submitPrediction(
       }
 
       if (targetInnings === match.currentInningsNumber) {
-        const activeInnings = await tx.innings.findUnique({
+        const activeInnings = await prisma.innings.findUnique({
           where: {
             matchId_cycle_inningsNumber: {
               matchId: match.id,
@@ -99,7 +103,7 @@ export async function submitPrediction(
           );
         }
 
-        const startedBall = await tx.ballEvent.findFirst({
+        const startedBall = await prisma.ballEvent.findFirst({
           where: {
             inningsId: activeInnings.id,
             overNumber: { gte: input.overNumber },
@@ -114,7 +118,7 @@ export async function submitPrediction(
         }
       }
 
-      return tx.prediction.create({
+      const created = await prisma.prediction.create({
         data: {
           matchId: match.id,
           cycle: match.currentCycle,
@@ -124,20 +128,20 @@ export async function submitPrediction(
           bucket: input.bucket,
         },
       });
-    });
 
-    return toPredictionDto(created);
-  } catch (err) {
-    if (
-      err instanceof Prisma.PrismaClientKnownRequestError &&
-      err.code === 'P2002'
-    ) {
-      throw new ConflictError(
-        'You have already submitted a prediction for this over.',
-      );
+      return toPredictionDto(created);
+    } catch (err) {
+      if (
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === 'P2002'
+      ) {
+        throw new ConflictError(
+          'You have already submitted a prediction for this over.',
+        );
+      }
+      throw err;
     }
-    throw err;
-  }
+  });
 }
 
 export async function scoreCompletedOverPredictions(params: {
@@ -147,48 +151,54 @@ export async function scoreCompletedOverPredictions(params: {
   inningsNumber: number;
   overNumber: number;
 }): Promise<void> {
-  await prisma.$transaction(async (tx) => {
-    const overBalls = await tx.ballEvent.findMany({
-      where: {
-        inningsId: params.inningsId,
-        overNumber: params.overNumber,
-      },
-      select: { totalRuns: true },
-    });
+  await withMatchWriteLock(params.matchId, async () => {
+    await prisma.$transaction(async (tx) => {
+      const overBalls = await tx.ballEvent.findMany({
+        where: {
+          inningsId: params.inningsId,
+          overNumber: params.overNumber,
+        },
+        select: { totalRuns: true },
+      });
 
-    const actualRuns = overBalls.reduce((sum, b) => sum + b.totalRuns, 0);
-    const actualBucket = runsToBucket(actualRuns);
+      const actualRuns = overBalls.reduce((sum, b) => sum + b.totalRuns, 0);
+      const actualBucket = runsToBucket(actualRuns);
 
-    const pending = await tx.prediction.findMany({
-      where: {
-        matchId: params.matchId,
-        cycle: params.cycle,
-        inningsNumber: params.inningsNumber,
-        overNumber: params.overNumber,
-        scoredAt: null,
-      },
-    });
-
-    if (pending.length === 0) {
-      return;
-    }
-
-    const now = new Date();
-    for (const pred of pending) {
-      const points = scorePredictionBucket(
-        pred.bucket as PredictionBucket,
-        actualBucket,
-      );
-      await tx.prediction.update({
-        where: { id: pred.id },
-        data: {
-          actualRuns,
-          actualBucket,
-          pointsAwarded: points,
-          scoredAt: now,
+      const pendingCount = await tx.prediction.count({
+        where: {
+          matchId: params.matchId,
+          cycle: params.cycle,
+          inningsNumber: params.inningsNumber,
+          overNumber: params.overNumber,
+          scoredAt: null,
         },
       });
-    }
+
+      if (pendingCount === 0) {
+        return;
+      }
+
+      const now = new Date();
+      for (const bucket of ['0-5', '6-10', '11+'] as const) {
+        const points = scorePredictionBucket(bucket, actualBucket);
+        await tx.prediction.updateMany({
+          where: {
+            matchId: params.matchId,
+            cycle: params.cycle,
+            inningsNumber: params.inningsNumber,
+            overNumber: params.overNumber,
+            bucket,
+            scoredAt: null,
+          },
+          data: {
+            actualRuns,
+            actualBucket,
+            pointsAwarded: points,
+            scoredAt: now,
+          },
+        });
+      }
+    });
   });
 }
 
