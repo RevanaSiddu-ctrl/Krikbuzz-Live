@@ -171,28 +171,6 @@ export function MatchDetailPage() {
   const refreshInFlightRef = useRef<boolean>(false);
   const refreshQueuedRef = useRef<boolean>(false);
 
-  const refreshMatchScorecard = useCallback(async (id: string) => {
-    if (refreshInFlightRef.current) {
-      refreshQueuedRef.current = true;
-      return;
-    }
-    refreshInFlightRef.current = true;
-    try {
-      const res = await apiClient.getMatch(id);
-      setPageState((prev) =>
-        prev.status === 'ready' ? { status: 'ready', match: res.match } : prev,
-      );
-    } catch {
-      // Non-fatal background scorecard sync
-    } finally {
-      refreshInFlightRef.current = false;
-      if (refreshQueuedRef.current) {
-        refreshQueuedRef.current = false;
-        void refreshMatchScorecard(id);
-      }
-    }
-  }, []);
-
   const refreshPredictionsAndLeaderboard = useCallback(
     async (id: string) => {
       try {
@@ -209,6 +187,41 @@ export function MatchDetailPage() {
       }
     },
     [token],
+  );
+
+  const refreshMatchScorecard = useCallback(
+    async (id: string) => {
+      if (refreshInFlightRef.current) {
+        refreshQueuedRef.current = true;
+        return;
+      }
+      refreshInFlightRef.current = true;
+      try {
+        const res = await apiClient.getMatch(id);
+        let cycleChanged = false;
+        setPageState((prev) => {
+          if (prev.status !== 'ready') return prev;
+          cycleChanged = res.match.currentCycle !== prev.match.currentCycle;
+          return { status: 'ready', match: res.match };
+        });
+        if (cycleChanged) {
+          setSelectedInningsView(null);
+          setShowAllBalls(false);
+          setPredInnings(res.match.currentInningsNumber);
+          setPredOver(Math.min(res.match.oversLimit, 2));
+          void refreshPredictionsAndLeaderboard(id);
+        }
+      } catch {
+        // Non-fatal background scorecard sync
+      } finally {
+        refreshInFlightRef.current = false;
+        if (refreshQueuedRef.current) {
+          refreshQueuedRef.current = false;
+          void refreshMatchScorecard(id);
+        }
+      }
+    },
+    [refreshPredictionsAndLeaderboard],
   );
 
   const loadInitialMatch = useCallback(async () => {

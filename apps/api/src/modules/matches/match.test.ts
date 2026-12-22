@@ -373,4 +373,73 @@ describe('M2 Live Feed, Cricket Scoring Engine & Match API', () => {
     expect(adminSim.body.ball.seq).toBe(12);
     expect(adminSim.body.ball.matchId).toBe('demo');
   });
+
+  it('archives completed demo match and rotates to a new fixture when a match finishes', async () => {
+    const initial = await request(app).get('/api/matches');
+    expect(initial.body.matches[0]).toMatchObject({
+      id: 'demo',
+      teamA: 'India',
+      teamB: 'Australia',
+      oversLimit: 5,
+    });
+
+    // Complete Innings 1 (5 overs = 30 balls) and Innings 2 chase cleanly
+    for (let i = 0; i < 30; i++) {
+      await recordBall('demo', {
+        batter: 'Rohit Sharma',
+        nonStriker: 'Virat Kohli',
+        bowler: 'Mitchell Starc',
+        runsOffBat: 1,
+        extraType: 'none',
+        extraRuns: 0,
+        isWicket: false,
+      });
+    }
+    for (let i = 0; i < 6; i++) {
+      await recordBall('demo', {
+        batter: 'Travis Head',
+        nonStriker: 'Mitchell Marsh',
+        bowler: 'Jasprit Bumrah',
+        runsOffBat: 6,
+        extraType: 'none',
+        extraRuns: 0,
+        isWicket: false,
+      });
+    }
+
+    const completedDemo = await request(app).get('/api/matches/demo');
+    expect(completedDemo.body.match.status).toBe('completed');
+
+    // Trigger next delivery with loopOnComplete -> archives Match 1 and starts Match 2 (IND vs ENG)
+    await recordBall(
+      'demo',
+      {
+        batter: 'Rohit Sharma',
+        nonStriker: 'Yashasvi Jaiswal',
+        bowler: 'Jofra Archer',
+        runsOffBat: 4,
+        extraType: 'none',
+        extraRuns: 0,
+        isWicket: false,
+      },
+      { loopOnComplete: true },
+    );
+
+    const listAfterRollover = await request(app).get('/api/matches');
+    expect(listAfterRollover.status).toBe(200);
+    expect(listAfterRollover.body.matches).toHaveLength(2);
+    expect(listAfterRollover.body.matches[0]).toMatchObject({
+      id: 'demo',
+      status: 'live',
+      currentCycle: 2,
+      teamA: 'India',
+      teamB: 'England',
+    });
+    expect(listAfterRollover.body.matches[1]).toMatchObject({
+      id: 'demo-history-c1',
+      status: 'completed',
+      teamA: 'India',
+      teamB: 'Australia',
+    });
+  });
 });

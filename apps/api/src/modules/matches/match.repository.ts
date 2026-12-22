@@ -8,6 +8,7 @@ import type {
 } from '@krikbuzz/shared';
 import { prisma } from '../../db/prisma.js';
 import { BadRequestError, NotFoundError } from '../../utils/errors.js';
+import { DEMO_OVERS_LIMIT, getFixtureForCycle } from './fixtures.js';
 import { computeDeliveryOutcome, deriveInningsScorecard } from './scorecard.js';
 
 export const DEMO_MATCH_ID = 'demo';
@@ -99,17 +100,19 @@ export async function ensureDemoMatch(): Promise<void> {
     });
     if (doubleCheck) return;
 
+    const initialFixture = getFixtureForCycle(1);
+
     await tx.match.create({
       data: {
         id: DEMO_MATCH_ID,
-        title: 'India vs Australia — Krikbuzz Live T20',
-        format: 'T20',
-        teamA: 'India',
-        teamB: 'Australia',
-        teamAShort: 'IND',
-        teamBShort: 'AUS',
-        venue: 'M. Chinnaswamy Stadium, Bengaluru',
-        oversLimit: 20,
+        title: initialFixture.title,
+        format: initialFixture.format,
+        teamA: initialFixture.teamA,
+        teamB: initialFixture.teamB,
+        teamAShort: initialFixture.teamAShort,
+        teamBShort: initialFixture.teamBShort,
+        venue: initialFixture.venue,
+        oversLimit: initialFixture.oversLimit,
         status: 'live',
         currentInningsNumber: 1,
         currentCycle: 1,
@@ -122,8 +125,8 @@ export async function ensureDemoMatch(): Promise<void> {
         matchId: DEMO_MATCH_ID,
         cycle: 1,
         inningsNumber: 1,
-        battingTeam: 'India',
-        bowlingTeam: 'Australia',
+        battingTeam: initialFixture.teamA,
+        bowlingTeam: initialFixture.teamB,
         status: 'live',
       },
     });
@@ -226,8 +229,15 @@ async function buildMatchSummary(matchId: string): Promise<MatchSummaryDto | nul
 export async function listAllMatches(): Promise<MatchSummaryDto[]> {
   await ensureDemoMatch();
   const rows = await prisma.match.findMany({
-    orderBy: { createdAt: 'asc' },
+    orderBy: [{ status: 'desc' }, { createdAt: 'desc' }],
     select: { id: true },
+  });
+
+  // Always place the primary live `demo` match first, followed by remaining matches
+  rows.sort((a, b) => {
+    if (a.id === DEMO_MATCH_ID) return -1;
+    if (b.id === DEMO_MATCH_ID) return 1;
+    return 0;
   });
 
   const results: MatchSummaryDto[] = [];
@@ -325,26 +335,159 @@ export async function recordDeliveryTransaction(
       }
 
       const nextCycle = match.currentCycle + 1;
-      match = await tx.match.update({
-        where: { id: match.id },
-        data: {
-          status: 'live',
-          currentInningsNumber: 1,
-          currentCycle: nextCycle,
-          resultText: null,
-        },
-      });
+      if (match.id === DEMO_MATCH_ID) {
+        // Archive the finished cycle so /matches retains recent completed match results
+        const archiveId = `demo-history-c${match.currentCycle}`;
+        const existingArchive = await tx.match.findUnique({
+          where: { id: archiveId },
+          select: { id: true },
+        });
 
-      await tx.innings.create({
-        data: {
-          matchId: match.id,
-          cycle: nextCycle,
-          inningsNumber: 1,
-          battingTeam: match.teamA,
-          bowlingTeam: match.teamB,
-          status: 'live',
-        },
-      });
+        if (!existingArchive) {
+          const completedInnings = await tx.innings.findMany({
+            where: { matchId: match.id, cycle: match.currentCycle },
+            orderBy: { inningsNumber: 'asc' },
+            include: {
+              balls: { orderBy: { seq: 'asc' } },
+            },
+          });
+
+          if (completedInnings.some((inn) => inn.balls.length > 0)) {
+            await tx.match.create({
+              data: {
+                id: archiveId,
+                title: match.title,
+                format: match.format,
+                teamA: match.teamA,
+                teamB: match.teamB,
+                teamAShort: match.teamAShort,
+                teamBShort: match.teamBShort,
+                venue: match.venue,
+                oversLimit: match.oversLimit,
+                status: 'completed',
+                currentInningsNumber: match.currentInningsNumber,
+                currentCycle: 1,
+                lastSeq: completedInnings.reduce(
+                  (acc, inn) => acc + inn.balls.length,
+                  0,
+                ),
+                resultText: match.resultText,
+              },
+            });
+
+            let archiveSeq = 0;
+            for (const inn of completedInnings) {
+              const createdInn = await tx.innings.create({
+                data: {
+                  matchId: archiveId,
+                  cycle: 1,
+                  inningsNumber: inn.inningsNumber,
+                  battingTeam: inn.battingTeam,
+                  bowlingTeam: inn.bowlingTeam,
+                  status: 'completed',
+                  targetRuns: inn.targetRuns,
+                },
+              });
+
+              if (inn.balls.length > 0) {
+                await tx.ballEvent.createMany({
+                  data: inn.balls.map((b) => {
+                    archiveSeq += 1;
+                    return {
+                      matchId: archiveId,
+                      inningsId: createdInn.id,
+                      cycle: 1,
+                      inningsNumber: b.inningsNumber,
+                      seq: archiveSeq,
+                      overNumber: b.overNumber,
+                      ballInOver: b.ballInOver,
+                      overDisplay: b.overDisplay,
+                      batter: b.batter,
+                      nonStriker: b.nonStriker,
+                      bowler: b.bowler,
+                      runsOffBat: b.runsOffBat,
+                      extras: b.extras,
+                      extraType: b.extraType,
+                      totalRuns: b.totalRuns,
+                      isLegal: b.isLegal,
+                      isBoundary: b.isBoundary,
+                      isWicket: b.isWicket,
+                      wicketType: b.wicketType,
+                      dismissedBatter: b.dismissedBatter,
+                      commentary: b.commentary,
+                    };
+                  }),
+                });
+              }
+            }
+
+            // Retain only the 3 most recent archived demo fixtures
+            const staleArchives = await tx.match.findMany({
+              where: { id: { startsWith: 'demo-history-c' } },
+              orderBy: { createdAt: 'desc' },
+              skip: 3,
+              select: { id: true },
+            });
+            if (staleArchives.length > 0) {
+              const staleIds = staleArchives.map((m) => m.id);
+              await tx.ballEvent.deleteMany({ where: { matchId: { in: staleIds } } });
+              await tx.innings.deleteMany({ where: { matchId: { in: staleIds } } });
+              await tx.match.deleteMany({ where: { id: { in: staleIds } } });
+            }
+          }
+        }
+
+        const nextFixture = getFixtureForCycle(nextCycle);
+        match = await tx.match.update({
+          where: { id: match.id },
+          data: {
+            title: nextFixture.title,
+            format: nextFixture.format,
+            teamA: nextFixture.teamA,
+            teamB: nextFixture.teamB,
+            teamAShort: nextFixture.teamAShort,
+            teamBShort: nextFixture.teamBShort,
+            venue: nextFixture.venue,
+            oversLimit: nextFixture.oversLimit,
+            status: 'live',
+            currentInningsNumber: 1,
+            currentCycle: nextCycle,
+            resultText: null,
+          },
+        });
+
+        await tx.innings.create({
+          data: {
+            matchId: match.id,
+            cycle: nextCycle,
+            inningsNumber: 1,
+            battingTeam: nextFixture.teamA,
+            bowlingTeam: nextFixture.teamB,
+            status: 'live',
+          },
+        });
+      } else {
+        match = await tx.match.update({
+          where: { id: match.id },
+          data: {
+            status: 'live',
+            currentInningsNumber: 1,
+            currentCycle: nextCycle,
+            resultText: null,
+          },
+        });
+
+        await tx.innings.create({
+          data: {
+            matchId: match.id,
+            cycle: nextCycle,
+            inningsNumber: 1,
+            battingTeam: match.teamA,
+            bowlingTeam: match.teamB,
+            status: 'live',
+          },
+        });
+      }
     }
 
     const activeInnings = await tx.innings.findUnique({
@@ -507,6 +650,68 @@ export async function recordDeliveryTransaction(
       inningsCompleted,
       matchCompleted,
     };
+    }),
+  );
+}
+
+/**
+ * Upgrades an existing pre-existing 20-over local dev `demo` match to the brisk
+ * 5-over format so consecutive fixtures complete and rotate every ~2 minutes.
+ */
+export async function syncDemoOversLimitForSimulator(): Promise<void> {
+  await ensureDemoMatch();
+  const match = await prisma.match.findUnique({
+    where: { id: DEMO_MATCH_ID },
+  });
+  if (!match || match.oversLimit <= DEMO_OVERS_LIMIT) {
+    return;
+  }
+
+  await withMatchWriteLock(DEMO_MATCH_ID, () =>
+    prisma.$transaction(async (tx) => {
+      const current = await tx.match.findUnique({
+        where: { id: DEMO_MATCH_ID },
+      });
+      if (!current || current.oversLimit <= DEMO_OVERS_LIMIT) {
+        return;
+      }
+
+      const nextCycle = current.currentCycle + 1;
+      const nextFixture = getFixtureForCycle(nextCycle);
+
+      await tx.innings.updateMany({
+        where: { matchId: DEMO_MATCH_ID, status: 'live' },
+        data: { status: 'completed' },
+      });
+
+      await tx.match.update({
+        where: { id: DEMO_MATCH_ID },
+        data: {
+          title: nextFixture.title,
+          format: nextFixture.format,
+          teamA: nextFixture.teamA,
+          teamB: nextFixture.teamB,
+          teamAShort: nextFixture.teamAShort,
+          teamBShort: nextFixture.teamBShort,
+          venue: nextFixture.venue,
+          oversLimit: nextFixture.oversLimit,
+          status: 'live',
+          currentInningsNumber: 1,
+          currentCycle: nextCycle,
+          resultText: null,
+        },
+      });
+
+      await tx.innings.create({
+        data: {
+          matchId: DEMO_MATCH_ID,
+          cycle: nextCycle,
+          inningsNumber: 1,
+          battingTeam: nextFixture.teamA,
+          bowlingTeam: nextFixture.teamB,
+          status: 'live',
+        },
+      });
     }),
   );
 }

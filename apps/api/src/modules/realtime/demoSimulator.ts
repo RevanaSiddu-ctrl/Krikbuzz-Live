@@ -1,51 +1,13 @@
 import type { RecordBallInput } from '@krikbuzz/shared';
 import { NotFoundError } from '../../utils/errors.js';
-import { DEMO_MATCH_ID, ensureDemoMatch, getMatchDetailById } from '../matches/match.repository.js';
+import { getTeamSquad } from '../matches/fixtures.js';
+import {
+  DEMO_MATCH_ID,
+  ensureDemoMatch,
+  getMatchDetailById,
+  syncDemoOversLimitForSimulator,
+} from '../matches/match.repository.js';
 import { recordBall, type RecordedBallOutcome } from '../matches/match.service.js';
-
-const TEAM_A_BATTERS = [
-  'Rohit Sharma',
-  'Yashasvi Jaiswal',
-  'Virat Kohli',
-  'Suryakumar Yadav',
-  'Rishabh Pant',
-  'Hardik Pandya',
-  'Ravindra Jadeja',
-  'Axar Patel',
-  'Kuldeep Yadav',
-  'Jasprit Bumrah',
-  'Arshdeep Singh',
-];
-
-const TEAM_A_BOWLERS = [
-  'Jasprit Bumrah',
-  'Arshdeep Singh',
-  'Hardik Pandya',
-  'Ravindra Jadeja',
-  'Kuldeep Yadav',
-];
-
-const TEAM_B_BATTERS = [
-  'Travis Head',
-  'Mitchell Marsh',
-  'Josh Inglis',
-  'Glenn Maxwell',
-  'Marcus Stoinis',
-  'Tim David',
-  'Matthew Wade',
-  'Pat Cummins',
-  'Mitchell Starc',
-  'Adam Zampa',
-  'Josh Hazlewood',
-];
-
-const TEAM_B_BOWLERS = [
-  'Mitchell Starc',
-  'Josh Hazlewood',
-  'Pat Cummins',
-  'Adam Zampa',
-  'Marcus Stoinis',
-];
 
 interface SimulatorState {
   strikerIdx: number;
@@ -223,8 +185,10 @@ export async function simulateMatchDelivery(
     resetInningsLineup(s, effectiveCycle, effectiveInnings);
   }
 
-  const batters = effectiveInnings === 1 ? TEAM_A_BATTERS : TEAM_B_BATTERS;
-  const bowlers = effectiveInnings === 1 ? TEAM_B_BOWLERS : TEAM_A_BOWLERS;
+  const battingTeam = effectiveInnings === 1 ? match.teamA : match.teamB;
+  const bowlingTeam = effectiveInnings === 1 ? match.teamB : match.teamA;
+  const batters = getTeamSquad(battingTeam).batters;
+  const bowlers = getTeamSquad(bowlingTeam).bowlers;
 
   const batter = batters[s.strikerIdx] ?? batters[0]!;
   const nonStriker = batters[s.nonStrikerIdx] ?? batters[1]!;
@@ -290,8 +254,8 @@ export function startDemoSimulator(intervalMs = 2500): DemoSimulatorHandle {
     }
   };
 
-  // Emit initial ball quickly if demo has no balls yet, then tick every intervalMs
-  void ensureDemoMatch();
+  // Sync local demo match format to crisp 5-over rotating fixtures on startup
+  void syncDemoOversLimitForSimulator();
   const timer = setInterval(() => {
     void tick();
   }, intervalMs);
