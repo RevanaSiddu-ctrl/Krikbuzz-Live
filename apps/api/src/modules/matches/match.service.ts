@@ -5,6 +5,7 @@ import type {
 } from '@krikbuzz/shared';
 import { NotFoundError } from '../../utils/errors.js';
 import { scheduleBallCommentary } from '../ai/commentary.service.js';
+import { scheduleWicketPushNotifications } from '../notifications/push.service.js';
 import { scoreCompletedOverPredictions } from '../predictions/prediction.service.js';
 import { getRealtimeBus } from '../realtime/realtimeBus.js';
 import {
@@ -84,8 +85,11 @@ export async function recordBall(
     }
   }
 
-  // Non-blocking AI commentary generation: never delays ball broadcast or simulator
+  // Non-blocking AI commentary & wicket push notifications: never delays ball broadcast or simulator
   void scheduleBallCommentary(outcome.ball);
+  if (outcome.ball.isWicket) {
+    void scheduleWicketPushNotifications(outcome);
+  }
 
   return outcome;
 }

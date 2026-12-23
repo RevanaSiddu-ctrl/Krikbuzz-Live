@@ -22,6 +22,7 @@ model User {
   passwordResetTokens PasswordResetToken[]
   predictions         Prediction[]
   chatMessages        ChatMessage[]
+  pushSubscriptions   PushSubscription[]
 
   @@map("users")
 }
@@ -97,8 +98,9 @@ model BallEvent {
   commentary      String?
   createdAt       DateTime @default(now()) @map("created_at")
 
-  match   Match   @relation(fields: [matchId], references: [id], onDelete: Cascade)
-  innings Innings @relation(fields: [inningsId], references: [id], onDelete: Cascade)
+  match            Match                        @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  innings          Innings                      @relation(fields: [inningsId], references: [id], onDelete: Cascade)
+  wicketDispatches WicketNotificationDispatch[]
 
   @@unique([matchId, seq])
   @@index([matchId, seq])
@@ -169,4 +171,38 @@ model PasswordResetToken {
 
   @@index([userId])
   @@map("password_reset_tokens")
+}
+
+model PushSubscription {
+  id          String   @id @default(cuid())
+  userId      String   @map("user_id")
+  endpoint    String   @unique
+  p256dh      String
+  auth        String
+  matchId     String?  @map("match_id")
+  enabled     Boolean  @default(true)
+  wicketsOnly Boolean  @default(true) @map("wickets_only")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  user       User                         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dispatches WicketNotificationDispatch[]
+
+  @@index([userId])
+  @@index([enabled, matchId])
+  @@map("push_subscriptions")
+}
+
+model WicketNotificationDispatch {
+  id             String   @id @default(cuid())
+  subscriptionId String   @map("subscription_id")
+  ballId         String   @map("ball_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  subscription PushSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  ball         BallEvent        @relation(fields: [ballId], references: [id], onDelete: Cascade)
+
+  @@unique([subscriptionId, ballId])
+  @@index([ballId])
+  @@map("wicket_notification_dispatches")
 }

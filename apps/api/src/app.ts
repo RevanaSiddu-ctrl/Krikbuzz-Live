@@ -7,6 +7,7 @@ import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { adminRouter } from './modules/admin/admin.routes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { matchRouter } from './modules/matches/match.routes.js';
+import { pushRouter } from './modules/notifications/push.routes.js';
 import { ForbiddenError } from './utils/errors.js';
 
 export function createApp(): Express {
@@ -50,6 +51,7 @@ export function createApp(): Express {
   app.use('/api/auth', authRouter);
   app.use('/api/admin', adminRouter);
   app.use('/api/matches', matchRouter);
+  app.use('/api/notifications', pushRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

@@ -11,8 +11,10 @@ import {
   ShieldCheck,
   UserCheck,
 } from 'lucide-react';
+import { WicketAlertsControl } from '../components/WicketAlertsControl';
 import { useAuth } from '../context/AuthContext';
 import { AdminStatusResponse, ApiClientError, apiClient } from '../lib/api';
+import { usePwaInstallPrompt } from '../lib/pwa';
 
 interface VerificationResult {
   kind: 'success' | 'error';
@@ -23,6 +25,7 @@ interface VerificationResult {
 
 export function LandingPage() {
   const { user, token, isInitializing, logout, refreshProfile } = useAuth();
+  const { canInstall, isInstalled, triggerInstall } = usePwaInstallPrompt();
   const [checkingProfile, setCheckingProfile] = useState(false);
   const [checkingAdmin, setCheckingAdmin] = useState(false);
   const [verification, setVerification] = useState<VerificationResult | null>(null);
@@ -237,16 +240,32 @@ export function LandingPage() {
             </div>
           </section>
 
-          {/* Honest M1 Boundary Notice */}
+          {/* M7 Wicket Push Notification Settings & M8 PWA Install */}
+          <WicketAlertsControl />
+
+          {/* Broadcast Features Status */}
           <section className="rounded-2xl border border-white/10 bg-pitch-900/60 px-5 py-4 text-xs text-slate-400 sm:flex sm:items-center sm:justify-between">
             <span>
-              <strong className="text-slate-200">Milestone 1 Active:</strong> Authentication &
-              Role-Based Access Control complete. Live match feed, WebSocket ball simulator,
-              predictions, chat, and AI commentary unlock in Milestones 2–6.
+              <strong className="text-slate-200">Krikbuzz Live Broadcast Settings:</strong>{' '}
+              Offline scorecards sync automatically to IndexedDB when viewing live matches.
             </span>
-            <span className="mt-2 block font-mono text-emerald-400 sm:mt-0">
-              USER_ID: {user.id}
-            </span>
+            <div className="mt-2 flex flex-wrap items-center gap-3 sm:mt-0">
+              {canInstall && (
+                <button
+                  type="button"
+                  onClick={() => void triggerInstall()}
+                  className="rounded-lg bg-emerald-500 px-3 py-1 font-semibold text-pitch-950 transition hover:bg-emerald-400"
+                >
+                  Install App
+                </button>
+              )}
+              {isInstalled && (
+                <span className="rounded bg-emerald-500/15 px-2 py-0.5 font-mono text-[11px] text-emerald-300">
+                  PWA Installed
+                </span>
+              )}
+              <span className="font-mono text-emerald-400">USER_ID: {user.id}</span>
+            </div>
           </section>
         </div>
       </main>

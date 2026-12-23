@@ -19,6 +19,7 @@
   "dependencies": {
     "@krikbuzz/shared": "workspace:*",
     "@prisma/client": "^6.2.1",
+    "@types/web-push": "3.6.4",
     "argon2": "^0.41.1",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
@@ -28,6 +29,7 @@
     "helmet": "^8.0.0",
     "jsonwebtoken": "^9.0.2",
     "resend": "^6.50.0",
+    "web-push": "4.0.0",
     "ws": "^8.23.4",
     "zod": "^3.24.1"
   },

@@ -14,6 +14,10 @@ import type {
   MessageResponse,
   PredictionDto,
   PublicUser,
+  PushPreferencesInput,
+  PushStatusResponse,
+  PushSubscriptionInput,
+  PushVapidConfigResponse,
   RecordBallInput,
   ResendVerificationInput,
   ResetPasswordInput,
@@ -300,6 +304,57 @@ export const apiClient = {
         method: 'POST',
         body: JSON.stringify({ question }),
       },
+    );
+  },
+
+  getPushConfig(): Promise<PushVapidConfigResponse> {
+    return requestJson<PushVapidConfigResponse>('/api/notifications/config');
+  },
+
+  getPushStatus(token: string): Promise<PushStatusResponse> {
+    return requestJson<PushStatusResponse>(
+      '/api/notifications/status',
+      { method: 'GET' },
+      token,
+    );
+  },
+
+  subscribePush(
+    input: PushSubscriptionInput,
+    token: string,
+  ): Promise<PushStatusResponse> {
+    return requestJson<PushStatusResponse>(
+      '/api/notifications/subscribe',
+      {
+        method: 'POST',
+        body: JSON.stringify(input),
+      },
+      token,
+    );
+  },
+
+  updatePushPreferences(
+    input: PushPreferencesInput,
+    token: string,
+  ): Promise<PushStatusResponse> {
+    return requestJson<PushStatusResponse>(
+      '/api/notifications/preferences',
+      {
+        method: 'PATCH',
+        body: JSON.stringify(input),
+      },
+      token,
+    );
+  },
+
+  unsubscribePush(token: string, endpoint?: string): Promise<PushStatusResponse> {
+    return requestJson<PushStatusResponse>(
+      '/api/notifications/subscribe',
+      {
+        method: 'DELETE',
+        body: JSON.stringify(endpoint ? { endpoint } : {}),
+      },
+      token,
     );
   },
 };

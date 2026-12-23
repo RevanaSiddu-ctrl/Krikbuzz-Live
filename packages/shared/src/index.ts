@@ -474,6 +474,85 @@ export interface AskMatchResponse {
   answer: string;
 }
 
+// ============================================================================
+// M7: Wicket Push Notifications Contracts
+// ============================================================================
+
+export const pushSubscriptionInputSchema = z
+  .object({
+    endpoint: z.string().trim().url('Valid push endpoint URL is required').max(2048),
+    keys: z.object({
+      p256dh: z.string().trim().min(16, 'Valid p256dh key is required').max(512),
+      auth: z.string().trim().min(8, 'Valid auth key is required').max(512),
+    }),
+    matchId: z.string().trim().min(1).max(120).nullable().optional(),
+    wicketsOnly: z.boolean().default(true),
+  })
+  .strip();
+
+export type PushSubscriptionInput = z.infer<typeof pushSubscriptionInputSchema>;
+
+export const pushPreferencesInputSchema = z
+  .object({
+    enabled: z.boolean(),
+    wicketsOnly: z.boolean().optional(),
+    matchId: z.string().trim().min(1).max(120).nullable().optional(),
+  })
+  .strip();
+
+export type PushPreferencesInput = z.infer<typeof pushPreferencesInputSchema>;
+
+export const pushUnsubscribeInputSchema = z
+  .object({
+    endpoint: z.string().trim().url().max(2048).optional(),
+  })
+  .strip();
+
+export type PushUnsubscribeInput = z.infer<typeof pushUnsubscribeInputSchema>;
+
+export interface PushVapidConfigResponse {
+  configured: boolean;
+  publicKey: string | null;
+}
+
+export interface PushSubscriptionSummaryDto {
+  id: string;
+  endpoint: string;
+  matchId: string | null;
+  enabled: boolean;
+  wicketsOnly: boolean;
+  updatedAt: string;
+}
+
+export interface PushStatusResponse {
+  configured: boolean;
+  publicKey: string | null;
+  subscribed: boolean;
+  enabled: boolean;
+  wicketsOnly: boolean;
+  matchId: string | null;
+  subscriptionCount: number;
+  subscriptions: PushSubscriptionSummaryDto[];
+}
+
+export interface WicketPushPayload {
+  type: 'wicket';
+  matchId: string;
+  matchTitle: string;
+  ballId: string;
+  seq: number;
+  batsmanDismissed: string;
+  wicketType: string;
+  bowler: string;
+  battingTeam: string;
+  teamScore: string;
+  overs: string;
+  title: string;
+  body: string;
+  tag: string;
+  url: string;
+}
+
 export {
   formatOvers,
   deriveInningsScorecard,

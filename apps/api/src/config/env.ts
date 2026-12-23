@@ -60,6 +60,13 @@ const envSchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
+  VAPID_PUBLIC_KEY: optionalNonEmpty,
+  VAPID_PRIVATE_KEY: optionalNonEmpty,
+  VAPID_SUBJECT: z
+    .string()
+    .trim()
+    .min(1)
+    .default('mailto:alerts@krikbuzz.local'),
 });
 
 export type AppConfig = z.infer<typeof envSchema>;
