@@ -8,7 +8,10 @@
 | **M4** | Over Predictions & Leaderboard | Completed & Tested | `68fbbe2` |
 | **M5** | Fan Chat & AI Moderation | Completed & Tested | `6a84660` |
 | **M6** | AI Commentary & Ask the Match | Completed & Tested | `97e2ed1` |
-| **M7** | Product Quality, Frontend Match Centre & Final Polish | Completed & Tested | `57b2989`, `be50593`, `81f3ff5`, `b1b49fd` |
+| **M7 (Core)** | Product Quality, Frontend Match Centre & Final Polish | Completed & Tested | `57b2989`, `be50593`, `81f3ff5`, `b1b49fd` |
+| **M7 (Bonus)** | Wicket Push Notifications (VAPID, Dedup, Preferences) | Completed & Tested | `15704f9` |
+| **M8 (Bonus)** | PWA Installable App & Offline IndexedDB Scorecard | Completed & Tested | `47a024e` |
+| **M9 (Bonus)** | Voice Ask the Match (SpeechRecognition & TTS) | Completed & Tested | `c4d0535` |
 
 ---
 
@@ -55,20 +58,32 @@
 - Interactive M4–M6 panels: Over Predictions (`0-5`, `6-10`, `11+` tactile pills, innings selector, live lock indicator, exact/adjacent outcome badges, live Leaderboard), AI-moderated Fan Chat (live `0/500` character counter, clear `422` moderation and `429` rate-limit alerts), and grounded Ask the Match (quick-tap question chips, loading spinner, refusal/error states)
 - Fault tolerance & bundle optimization: top-level `ErrorBoundary.tsx`, lazy route code-splitting for `MatchDetailPage` and `AdminPage`, and Vite `react-vendor` manual chunking
 
+## Implemented Features (M7–M9 Bonus — Push Notifications, PWA Offline & Voice AI)
+- **M7 Wicket Push Notifications:**
+  - `PushSubscription` & `WicketNotificationDispatch` (`@@unique([subscriptionId, ballId])`) Prisma models
+  - `/api/notifications/config`, `/status`, `/subscribe`, `/preferences`, and `DELETE /subscribe` endpoints (`apps/api/src/modules/notifications/`)
+  - Non-blocking `scheduleWicketPushNotifications` hook on `isWicket` events delivering batsman dismissed, score, overs, and match URL via `web-push` VAPID, with automatic cleanup of expired `410`/`404` endpoints
+  - Explicit user-initiated `WicketAlertsControl` on `/account` and `/matches/:matchId` (never requests `Notification.requestPermission()` on page load)
+- **M8 Progressive Web App & Offline Scorecard:**
+  - `apps/web/public/manifest.webmanifest` (`display: "standalone"`, SVG/PNG icons, `#10B981` theme) + `apps/web/public/sw.js` caching static UI assets only (strictly skipping `/api/*` and `/ws` to protect auth/session data)
+  - IndexedDB scorecard store (`apps/web/src/lib/offlineScorecardDb.ts`) persisting batting/bowling cards, match metadata, balls, and `lastSyncedAt`
+  - Clear `OFFLINE` banner, `OFFLINE SNAPSHOT` pill, disabled offline forms, automatic resynchronization on `online`, and PWA Install prompt (`Navbar.tsx` / `/account`)
+- **M9 Voice Ask the Match:**
+  - Microphone button (`SpeechRecognition` / `webkitSpeechRecognition`) displaying live transcript and submitting cleanly to grounded `POST /api/matches/:id/ask`
+  - Text-to-speech (`SpeechSynthesis`) playback with immediate Stop controls (`Voice On/Off`, `Stop Speaking`, per-answer `Read answer aloud` / `Stop reading answer`), and safe fallback to text input when mic access is denied or unsupported
+
 ## Tested Features
-- **Backend (`apps/api`):** 47/47 passing across 7 suites (`auth` 16, `matches` 6, `realtime` 5, `predictions` 5, `chat` 5, `ai` 5, `ollama` 5 — verifying local Ollama `/api/chat` with `qwen3:4b`, `think: false`, `<think>` stripping, dedicated safety classifier `422`, 5/10s rate limit, non-blocking commentary worker & grounding, Ask the Match DB grounding/refusal, and offline resilience)
-- **Frontend (`apps/web/src/App.test.tsx`):** 10/10 passing (Minimal Dark Slate UI, `"Show previous matches"` toggle & 6-card pagination, auth/role gating, instant WS scoreboard/commentary/chat updates & reconnect replay without duplicates, logout & expired JWT handling, signup validation/verification, predictions + 409 lock + WS leaderboard refresh, chat validation + 422 moderation + 429 rate-limit, Ask the Match)
-- **Workspace Checks:** `pnpm typecheck`, `pnpm lint`, and `pnpm build` passing cleanly with zero chunk warnings
-- **M2 Backend (`apps/api/src/modules/matches/match.test.ts`):** 6/6 passing (including `POST /api/matches/:id/simulate`, fixture rollover/archive, and DB pagination)
-- **M3 Backend (`apps/api/src/modules/realtime/realtime.test.ts`):** 5/5 passing (50-client WS benchmark: avg `4.60ms`, P95 `7ms`, max `10ms`, `0` missing, `0` duplicates)
-- **M4 Backend (`apps/api/src/modules/predictions/prediction.test.ts`):** 5/5 passing (including `{ innings, over, bucket }`)
-- **M5 Backend (`apps/api/src/modules/chat/chat.test.ts`):** 5/5 passing (including `{ text }`)
-- **M6 & Ollama (`ai.test.ts` + `ollama.test.ts`):** 10/10 passing (non-blocking background commentary worker, ball-level grounding, Ollama Qwen3 4B `/api/chat` contract, top scorer/runs/wickets/over/best bowling queries, unknown player, unsupported topic, prompt injection refusal, offline/outage fallback, anti-hallucination rejection)
+- **Backend (`apps/api`):** 53/53 passing across 8 suites (`auth` 16, `matches` 6, `realtime` 5, `predictions` 6, `chat` 5, `ai` 7, `ollama` 5, `notifications/push` 3)
+- **Frontend (`apps/web`):** 13/13 passing across 2 suites (`App.test.tsx` 10, `BonusFeatures.test.tsx` 3)
+- **Workspace Checks:** `pnpm typecheck`, `pnpm lint`, and `pnpm build` passing cleanly
+- **Local 50-User Concurrent Stress Regression (`apps/api/scripts/load-test/runner.ts` with live Ollama `qwen3:4b`):** 17/17 PASS, 0 FAIL, 0 BLOCKED (Phase B 50-client p95=56ms, max=200ms, 0 missing/duplicates; Phase C storm p95=32ms, max=59ms, 0 leaked abuse)
+- **Live Browser Verification (`http://localhost:5173`):** Verified `/manifest.webmanifest`, `/sw.js`, `/account` Wicket Push settings, live WebSocket `/matches/demo`, mobile `390x844` layout (`scrollWidth <= innerWidth`), and Ask the Match voice/TTS UI controls. Note: programmatic offline reload/context `setOffline` and `navigator.serviceWorker.getRegistration()` evaluation inside the automated browser sandbox are blocked by Playwright sandbox limits (verified in JSDOM automated test `M8` in `BonusFeatures.test.tsx`).
 
 ## Remaining Features
-- Optional bonus features (G1 Multi-instance Redis Pub/Sub, G2 Cricket Live API feed, etc.) — **awaiting explicit user approval before starting**
+- Automated live browser offline-reload test (blocked in `webview_browser` sandbox where `setOffline` / `page.evaluate` are restricted; manually testable in Chrome DevTools -> Network -> Offline)
+- Production VAPID keys (`VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY`) configuration in `.env` for live browser Web Push delivery
 
 ## Known Issues / Scaling Notes
-- `ollama` CLI (`qwen3:4b`) is not yet installed on the local host PATH; automated tests verified full `/api/chat` HTTP contracts against a local mock Ollama server plus live `ECONNREFUSED` offline fallback behavior. Install Ollama locally and run `ollama pull qwen3:4b` to run live local inference.
+- Local Ollama (`qwen3:4b`) is running on `http://127.0.0.1:11434` (`MODERATION_REQUIRE_AI=true` verified end-to-end).
 - `RESEND_API_KEY` is currently unset in local `.env` (dev mode logs verification/reset links to console; configure `RESEND_API_KEY` for live email delivery).
 - Single-node scaling limits documented honestly in `docs/ARCHITECTURE.md` (SQLite single-writer lock, in-memory `InMemoryRealtimeBus` and chat rate-limit windows; 50-client WS load verified, horizontal scaling requires Redis Pub/Sub + PostgreSQL).

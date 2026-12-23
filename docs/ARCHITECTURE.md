@@ -30,12 +30,17 @@
 - `commentary.service.ts` enqueues deliveries onto a sequential background worker (`scheduleBallCommentary`) after `recordBall` broadcasts the ball so slow/offline Ollama inference never delays live streams. Generated lines are checked by `isCommentaryGroundedInBall` to prevent invented scores or wickets.
 - `askMatch.service.ts` blocks prompt injections & SQL attempts, computes all stats via Prisma + `deriveInningsScorecard`, refuses unknown players/unsupported topics, routes phrasing through `getAiClient()` (Ollama Qwen3 4B by default), and runs `isResponseGroundedInSnapshot` to reject hallucinated LLM numbers or player names.
 
-## 7. Frontend Match Centre & Product Quality (M7)
+## 7. Frontend Match Centre & Product Quality
 - **Authentication-Gated Shell:** `RequireAuth` protects `/`, `/matches`, `/matches/:matchId`, `/account`, and `/admin`; expired/invalid JWTs redirect to `/login` with intended destination recovery; admin actions require server-side `authorizeRole('admin')` enforcement.
 - **Zero-Polling Live Match Centre:** `MatchDetailPage.tsx` loads initial match & ball history (`since=0`), opens `/ws?matchId=<id>&since=<lastSeq>`, deduplicates incoming `seq` events, computes scorecard state live via `@krikbuzz/shared` `deriveInningsScorecard`, switches between innings scorecards, and updates AI commentary, Fan Chat, Predictions, and Leaderboard automatically.
 - **Bundle & Fault Isolation:** Top-level `<ErrorBoundary>` catches unexpected render errors cleanly; `MatchDetailPage` and `AdminPage` are code-split via `React.lazy` alongside a `react-vendor` Vite chunk so initial payloads stay lightweight.
 
-## 8. Scaling & Single-Node Limitations (Honest Assessment)
+## 8. Bonus Capabilities: Wicket Push, PWA Offline Scorecard & Voice Ask AI (M7–M9)
+- **M7 Wicket Push (`apps/api/src/modules/notifications/` & `WicketAlertsControl.tsx`):** `scheduleWicketPushNotifications` fires asynchronously (`void` promise) only on `outcome.ball.isWicket`, writes idempotent dispatch records (`@@unique([subscriptionId, ballId])`) inside `WicketNotificationDispatch`, delivers Web Push payloads via VAPID containing batsman dismissed, team score, overs, and match title/URL, and automatically prunes expired `410`/`404` endpoints.
+- **M8 PWA Offline Scorecard (`public/manifest.webmanifest`, `public/sw.js`, `lib/offlineScorecardDb.ts`):** `sw.js` uses network-first navigation + cache-first static asset caching while strictly bypassing `/api/*`, `/ws`, and cross-origin requests. Live matches continuously snapshot the derived scorecard and ball list to IndexedDB (`krikbuzz-offline-v1`); offline mode renders an `OFFLINE` banner + `Last synced:` timestamp, marks the badge `OFFLINE SNAPSHOT`, locks offline mutations, and auto-resyncs on the `online` event.
+- **M9 Voice Ask the Match (`lib/voice.ts`, `MatchDetailPage.tsx`):** Wraps `SpeechRecognition`/`webkitSpeechRecognition` to transcribe spoken questions into the existing grounded `POST /api/matches/:id/ask` pipeline and reads exact server-returned answers aloud via `SpeechSynthesis` with explicit stop controls, degrading safely to text input if mic access is denied or unsupported.
+
+## 9. Scaling & Single-Node Limitations (Honest Assessment)
 This codebase is engineered and benchmarked for reliable single-instance operation and does **not** claim 100,000-concurrent-user scale as currently configured:
 - **Verified Load Evidence:** The automated M3 benchmark in `realtime.test.ts` verified **50 simultaneous WebSocket clients** receiving 10 deliveries each with `3.65ms` average latency, `6ms` P95 latency, `7ms` max latency, `0` missing messages, and `0` duplicates.
 - **Database Write Contention:** Local development uses SQLite (`Prisma`), which allows one writer at a time; `withMatchWriteLock` serializes match writes cleanly in one process, while production multi-node deployments should migrate Prisma's datasource to PostgreSQL.

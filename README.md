@@ -37,6 +37,7 @@ Copy `.env.example` to `.env` at the repository root:
 - `AI_PROVIDER` / `OLLAMA_BASE_URL` / `OLLAMA_MODEL` / `OLLAMA_MODERATION_MODEL` — defaults to local Ollama (`http://127.0.0.1:11434`, `qwen3:4b`); install Ollama and run `ollama pull qwen3:4b` for local AI inference (app stays operational offline via deterministic safety/commentary/DB fallbacks unless `MODERATION_REQUIRE_AI=true`)
 - `GEMINI_API_KEY` — optional cloud fallback (only used when `AI_PROVIDER=gemini`)
 - `ADMIN_BOOTSTRAP_EMAIL` / `ADMIN_BOOTSTRAP_PASSWORD` / `ADMIN_BOOTSTRAP_NAME`
+- `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` / `VAPID_SUBJECT` — Web Push VAPID key pair for M7 Wicket Push Notifications. Generate locally with `pnpm exec web-push generate-vapid-keys` and place them only in `.env` (never commit `VAPID_PRIVATE_KEY`!). Set `VAPID_SUBJECT=mailto:you@example.com`.
 
 ### 4. Database Setup & Migrations
 ```bash
@@ -82,6 +83,28 @@ pnpm dev
 | M5 | `GET` | `/api/matches/:id/chat` | Public | Fetch recent match chat messages |
 | M5 | `POST` | `/api/matches/:id/chat` | Verified JWT | Post moderated chat message (`{ text }` / `{ content }`, 5 msgs / 10s rate limit; `422` if abusive; `503` if AI moderation fails) |
 | M6 | `POST` | `/api/matches/:id/ask` | Public | Grounded Ask the Match Q&A backed by DB statistics |
+| M7 | `GET` | `/api/notifications/config` | Public | Non-sensitive VAPID public key & configuration flag |
+| M7 | `GET` | `/api/notifications/status` | Verified JWT | Authenticated user's push subscription & preference state |
+| M7 | `POST` | `/api/notifications/subscribe` | Verified JWT | Register/update browser Push API subscription |
+| M7 | `PATCH` | `/api/notifications/preferences` | Verified JWT | Update wicket notification toggle / match scope |
+| M7 | `DELETE` | `/api/notifications/subscribe` | Verified JWT | Unsubscribe browser endpoint from push alerts |
+
+---
+
+## PWA, Push Notifications & Voice AI Requirements (M7–M9)
+
+- **HTTPS / `localhost` Requirement:** Browser Service Workers (`/sw.js`), Web Push (`PushManager`), Notifications, and `SpeechRecognition` require a **secure origin** (`https://...` in production, or `http://localhost` / `http://127.0.0.1` in local development).
+- **Wicket Push Notifications (M7):**
+  - Generate VAPID keys via `pnpm exec web-push generate-vapid-keys` and configure `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT` in `.env`.
+  - Notification permission is **only** requested after the user clicks **Enable Notifications** on `/account` or inside a match page.
+  - Background `dispatchWicketPushNotifications` never blocks live ball writes/broadcasts, deduplicates via `@@unique([subscriptionId, ballId])`, and removes expired HTTP `410`/`404` endpoints.
+- **PWA & Offline Scorecard (M8):**
+  - Valid manifest at `/manifest.webmanifest` (`display: "standalone"`, `#10B981` theme, crisp icons) and Service Worker at `/sw.js`.
+  - The Service Worker caches static UI shell/assets only and **explicitly skips `/api/*` and `/ws`** so authenticated sessions and dynamic API payloads are never served stale or exposed across accounts.
+  - Latest match scorecards (`battingCard`, `bowlingCard`, match metadata, and balls) persist per match in IndexedDB (`krikbuzz-offline-v1`), display `OFFLINE SNAPSHOT` + `Last synced:` when offline, disable offline write actions, and auto-sync when connectivity returns.
+- **Voice Ask the Match (M9):**
+  - Uses browser `SpeechRecognition` / `webkitSpeechRecognition` (`en-IN`) for speech-to-text and `window.speechSynthesis` for read-aloud TTS with immediate **Stop Speaking** controls.
+  - **Browser compatibility:** Native `SpeechRecognition` works in Chromium-based browsers (Chrome, Edge) over HTTPS/`localhost`; browsers without Web Speech support (e.g., Firefox) or users who deny microphone permission seamlessly fall back to the standard typed Ask input with zero disruption to DB-grounded Q&A or refusal guardrails.
 
 ---
 

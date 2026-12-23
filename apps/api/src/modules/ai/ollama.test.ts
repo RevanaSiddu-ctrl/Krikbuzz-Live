@@ -387,10 +387,17 @@ describe('Ollama Qwen3 4B AI Integration (M5 Fan Chat & M6 Commentary / Ask)', (
     ).toBe(false);
 
     // Wait for background commentary worker to finish both deliveries sequentially
-    await new Promise((r) => setTimeout(r, 450));
-
-    const stored1 = await prisma.ballEvent.findUnique({ where: { id: first.ball.id } });
-    const stored2 = await prisma.ballEvent.findUnique({ where: { id: second.ball.id } });
+    let stored1: { commentary: string | null } | null = null;
+    let stored2: { commentary: string | null } | null = null;
+    const deadline = Date.now() + 2500;
+    while (Date.now() < deadline) {
+      stored1 = await prisma.ballEvent.findUnique({ where: { id: first.ball.id } });
+      stored2 = await prisma.ballEvent.findUnique({ where: { id: second.ball.id } });
+      if (stored1?.commentary && stored2?.commentary) {
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 30));
+    }
     expect(stored1?.commentary).toContain('Rohit Sharma drives Mitchell Starc for 4');
     // Hallucinated line rejected -> deterministic grounded commentary used
     expect(stored2?.commentary).not.toContain('999');

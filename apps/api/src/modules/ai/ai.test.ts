@@ -107,8 +107,14 @@ describe('M6 AI Commentary & Grounded Ask the Match Assistant', () => {
       // Ball recording & WS emit must NOT wait 250ms for AI commentary
       expect(ballElapsedMs).toBeLessThan(150);
 
-      // Wait for async commentary persistence & WS broadcast
-      await new Promise((r) => setTimeout(r, 380));
+      // Wait for async commentary persistence & WS broadcast without timing flake
+      const deadline = Date.now() + 2000;
+      while (
+        Date.now() < deadline &&
+        !received.some((m) => m.type === 'commentary')
+      ) {
+        await new Promise((r) => setTimeout(r, 25));
+      }
 
       const ballMsgs = received.filter((m) => m.type === 'ball');
       const commentaryMsgs = received.filter((m) => m.type === 'commentary');
