@@ -75,14 +75,49 @@ export async function enableWicketPushNotifications(
   if (!registration) {
     throw new Error('Unable to register Service Worker for push notifications.');
   }
+  if (!registration.pushManager) {
+    throw new Error(
+      'Service Worker registered, but registration.pushManager is unavailable in this browser.',
+    );
+  }
+
+  const swState =
+    registration.active?.state ??
+    registration.waiting?.state ??
+    registration.installing?.state ??
+    'unknown';
 
   let sub = await registration.pushManager.getSubscription();
   if (!sub) {
     const applicationServerKey = urlBase64ToUint8Array(vapidConfig.publicKey);
-    sub = await registration.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: applicationServerKey.buffer as ArrayBuffer,
-    });
+    if (applicationServerKey.byteLength !== 65 || applicationServerKey[0] !== 0x04) {
+      throw new Error(
+        `Invalid VAPID applicationServerKey format (expected 65 bytes starting with 0x04, got ${applicationServerKey.byteLength} bytes).`,
+      );
+    }
+    try {
+      sub = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: applicationServerKey.buffer as ArrayBuffer,
+      });
+    } catch (err) {
+      const errorName = err instanceof Error ? err.name : 'UnknownError';
+      const errorMessage = err instanceof Error ? err.message : String(err);
+      console.error(
+        `[krikbuzz-push] pushManager.subscribe failed: ${errorName}: ${errorMessage} (swState=${swState}, hasPushManager=${Boolean(registration.pushManager)})`,
+      );
+
+      if (
+        errorName === 'AbortError' ||
+        /push service not available/i.test(errorMessage)
+      ) {
+        throw new Error(
+          `${errorName}: ${errorMessage} (SW state: ${swState}, PushManager: ready). Your browser push service (FCM/autopush) is unavailable here — this typically happens in embedded IDE/webview browsers, Incognito/Guest windows, Brave with "Use Google services for push messaging" disabled, or when a firewall/VPN blocks browser push.`,
+        );
+      }
+
+      throw new Error(`${errorName}: ${errorMessage}`);
+    }
   }
 
   const json = sub.toJSON();

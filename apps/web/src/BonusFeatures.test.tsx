@@ -11,6 +11,8 @@ import {
   clearOfflineCacheMemoryForTesting,
   saveCachedMatchScorecard,
 } from './lib/offlineScorecardDb';
+import { urlBase64ToUint8Array } from './lib/push';
+import { resetServiceWorkerRegistrationForTesting } from './lib/pwa';
 
 function renderAt(route: string) {
   return render(
@@ -129,6 +131,7 @@ describe('M7 Push Notifications, M8 PWA Offline Scorecard & M9 Voice Ask the Mat
     cleanup();
     localStorage.clear();
     clearOfflineCacheMemoryForTesting();
+    resetServiceWorkerRegistrationForTesting();
     vi.restoreAllMocks();
     Object.defineProperty(window, 'WebSocket', {
       configurable: true,
@@ -258,6 +261,7 @@ describe('M7 Push Notifications, M8 PWA Offline Scorecard & M9 Voice Ask the Mat
     renderAt('/account');
 
     const enableBtn = await screen.findByRole('button', { name: /Enable Notifications/i });
+    await waitFor(() => expect(enableBtn).toBeEnabled());
     expect(requestPermissionSpy).not.toHaveBeenCalled();
 
     // First click: denied
@@ -274,6 +278,125 @@ describe('M7 Push Notifications, M8 PWA Offline Scorecard & M9 Voice Ask the Mat
     const unsubBtn = await screen.findByRole('button', { name: /Unsubscribe/i });
     await user.click(unsubBtn);
     expect(await screen.findByText(/Unsubscribed from wicket push notifications/i)).toBeInTheDocument();
+  });
+
+  it('M7 regression: awaits activated SW, validates 65-byte P-256 applicationServerKey + userVisibleOnly, and surfaces AbortError push service diagnostics cleanly', async () => {
+    const sampleVapidPublicKey =
+      'BCigcTAmuHuk8EvUpx8d_hjQA8QBLBg0xmoJB7u6kpqhTtCc0Sk8jxQf26ebF0CQbcso0382GveCbYb9G7xnURU';
+    const decodedKey = urlBase64ToUint8Array(sampleVapidPublicKey);
+    expect(decodedKey).toBeInstanceOf(Uint8Array);
+    expect(decodedKey.byteLength).toBe(65);
+    expect(decodedKey[0]).toBe(0x04);
+
+    const installingReg = {
+      active: null,
+      installing: { state: 'installing' },
+      pushManager: {
+        getSubscription: vi.fn(async () => null),
+        subscribe: vi.fn(),
+      },
+    };
+    const abortErr = new DOMException(
+      'Registration failed - push service not available',
+      'AbortError',
+    );
+    const readySubscribeSpy = vi.fn(
+      async (_opts: { userVisibleOnly: boolean; applicationServerKey: ArrayBuffer }) => {
+        throw abortErr;
+      },
+    );
+    const activatedReg = {
+      active: { state: 'activated' },
+      pushManager: {
+        getSubscription: vi.fn(async () => null),
+        subscribe: readySubscribeSpy,
+      },
+    };
+
+    Object.defineProperty(window, 'Notification', {
+      configurable: true,
+      value: {
+        permission: 'granted',
+        requestPermission: vi.fn(async () => 'granted' as NotificationPermission),
+      },
+    });
+    Object.defineProperty(window, 'PushManager', { configurable: true, value: function () {} });
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: {
+        register: vi.fn(async () => installingReg),
+        ready: Promise.resolve(activatedReg),
+        getRegistration: vi.fn(async () => activatedReg),
+      },
+    });
+
+    const subscribeApiSpy = vi.fn();
+    global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const pathUrl = String(input).replace(/^https?:\/\/[^/]+/, '').split('?')[0] ?? '';
+      if (pathUrl === '/api/health') {
+        return new Response(JSON.stringify({ status: 'ok' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (pathUrl === '/api/auth/me') {
+        return new Response(
+          JSON.stringify({
+            user: { id: 'fan-1', email: 'fan@example.com', name: 'Test Fan', role: 'fan' },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (pathUrl === '/api/notifications/config') {
+        return new Response(
+          JSON.stringify({ configured: true, publicKey: sampleVapidPublicKey }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (pathUrl === '/api/notifications/status') {
+        return new Response(
+          JSON.stringify({
+            configured: true,
+            publicKey: sampleVapidPublicKey,
+            subscribed: false,
+            enabled: false,
+            wicketsOnly: true,
+            matchId: null,
+            subscriptionCount: 0,
+            subscriptions: [],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (pathUrl === '/api/notifications/subscribe' && init?.method === 'POST') {
+        subscribeApiSpy();
+      }
+      return new Response('{}', {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const user = userEvent.setup();
+    renderAt('/account');
+
+    const enableBtn = await screen.findByRole('button', { name: /Enable Notifications/i });
+    await waitFor(() => expect(enableBtn).toBeEnabled());
+    await user.click(enableBtn);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(/AbortError: Registration failed - push service not available/i);
+    expect(alert).toHaveTextContent(/SW state: activated/i);
+    expect(readySubscribeSpy).toHaveBeenCalledTimes(1);
+    const subOpts = readySubscribeSpy.mock.calls[0]?.[0] as {
+      userVisibleOnly: boolean;
+      applicationServerKey: ArrayBuffer;
+    };
+    expect(subOpts.userVisibleOnly).toBe(true);
+    expect(new Uint8Array(subOpts.applicationServerKey)).toEqual(decodedKey);
+    expect(subscribeApiSpy).not.toHaveBeenCalled();
+    expect(errorSpy).toHaveBeenCalled();
   });
 
   it('M8: displays cached batting/bowling scorecard when offline, labels snapshot OFFLINE, and auto-syncs on reconnect', async () => {

@@ -7,17 +7,48 @@ export interface BeforeInstallPromptEvent extends Event {
 
 let registrationPromise: Promise<ServiceWorkerRegistration | null> | null = null;
 
+export function resetServiceWorkerRegistrationForTesting(): void {
+  registrationPromise = null;
+}
+
 export async function registerKrikbuzzServiceWorker(): Promise<ServiceWorkerRegistration | null> {
   if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
     return null;
   }
-  if (registrationPromise) {
-    return registrationPromise;
+  if (!registrationPromise) {
+    registrationPromise = navigator.serviceWorker
+      .register('/sw.js', { scope: '/' })
+      .catch(() => {
+        registrationPromise = null;
+        return null;
+      });
   }
-  registrationPromise = navigator.serviceWorker
-    .register('/sw.js', { scope: '/' })
-    .catch(() => null);
-  return registrationPromise;
+
+  const registration = await registrationPromise;
+  if (!registration) {
+    return null;
+  }
+
+  // Wait for the Service Worker to reach the 'activated' state when supported
+  if (
+    registration.active?.state !== 'activated' &&
+    'ready' in navigator.serviceWorker &&
+    navigator.serviceWorker.ready
+  ) {
+    try {
+      const readyRegistration = await Promise.race<ServiceWorkerRegistration | null>([
+        navigator.serviceWorker.ready,
+        new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 4000)),
+      ]);
+      if (readyRegistration) {
+        return readyRegistration;
+      }
+    } catch {
+      // Return initial registration if ready rejects
+    }
+  }
+
+  return registration;
 }
 
 export function usePwaInstallPrompt() {
