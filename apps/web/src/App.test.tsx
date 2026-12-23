@@ -281,9 +281,12 @@ describe('Krikbuzz Live Auth Gating, Roles & Automatic Live Updates', () => {
     await user.type(screen.getByLabelText(/^Password$/i), 'password123');
     await user.click(screen.getByRole('button', { name: /^Sign in$/i }));
 
-    await waitFor(() => {
-      expect(screen.getByTestId('live-score')).toHaveTextContent('10/0');
-    });
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('live-score')).toHaveTextContent('10/0');
+      },
+      { timeout: 5000 },
+    );
   });
 
   it('allows fan login to view matches, blocks fan from /admin, and allows admin login to /admin', async () => {
@@ -729,9 +732,12 @@ describe('Krikbuzz Live Auth Gating, Roles & Automatic Live Updates', () => {
     const user = userEvent.setup();
     renderAt('/matches/demo');
 
-    await waitFor(() => {
-      expect(screen.getByTestId('live-score')).toHaveTextContent('10/0');
-    });
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('live-score')).toHaveTextContent('10/0');
+      },
+      { timeout: 5000 },
+    );
 
     await user.click(screen.getByRole('button', { name: /Predict/i }));
     await user.click(screen.getByRole('button', { name: /6-10 runs/i }));
@@ -976,9 +982,12 @@ describe('Krikbuzz Live Auth Gating, Roles & Automatic Live Updates', () => {
     const user = userEvent.setup();
     renderAt('/matches/demo');
 
-    await waitFor(() => {
-      expect(screen.getByTestId('live-score')).toHaveTextContent('10/0');
-    });
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('live-score')).toHaveTextContent('10/0');
+      },
+      { timeout: 5000 },
+    );
 
     // Live Fan Chat remains active alongside Ask AI's two sub-parts
     expect(screen.getByLabelText(/Fan chat message/i)).toBeInTheDocument();

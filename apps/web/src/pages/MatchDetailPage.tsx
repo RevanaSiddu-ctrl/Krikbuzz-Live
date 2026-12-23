@@ -8,12 +8,17 @@ import {
   Loader2,
   MapPin,
   MessageSquare,
+  Mic,
+  MicOff,
   Radio,
   RefreshCw,
   Send,
   ShieldCheck,
+  Square,
   Target,
   Trophy,
+  Volume2,
+  VolumeX,
   Wifi,
   WifiOff,
 } from 'lucide-react';
@@ -28,8 +33,22 @@ import {
   type PredictionDto,
   type ServerWsMessage,
 } from '@krikbuzz/shared';
+import { WicketAlertsControl } from '../components/WicketAlertsControl';
 import { useAuth } from '../context/AuthContext';
 import { ApiClientError, apiClient } from '../lib/api';
+import {
+  loadCachedMatchScorecard,
+  saveCachedMatchScorecard,
+} from '../lib/offlineScorecardDb';
+import {
+  getSpeechRecognitionConstructor,
+  isSpeechRecognitionSupported,
+  isSpeechSynthesisSupported,
+  mapSpeechErrorMessage,
+  speakAnswerText,
+  stopSpeakingText,
+  type SpeechRecognitionInstance,
+} from '../lib/voice';
 import { buildMatchWsUrl, mergeBallEvents } from '../lib/ws';
 
 type PageState =
@@ -199,11 +218,23 @@ export function MatchDetailPage() {
     message: string;
   } | null>(null);
 
-  // Ask the Match state
+  // Ask the Match & Voice AI state (M9)
   const [askQuestion, setAskQuestion] = useState('');
   const [askThread, setAskThread] = useState<AskThreadEntry[]>([]);
   const [askError, setAskError] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
+  const [voiceListening, setVoiceListening] = useState(false);
+  const [autoSpeak, setAutoSpeak] = useState<boolean>(() => isSpeechSynthesisSupported());
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [speakingEntryId, setSpeakingEntryId] = useState<string | null>(null);
+
+  // Offline PWA scorecard state (M8)
+  const [isBrowserOffline, setIsBrowserOffline] = useState<boolean>(
+    typeof navigator !== 'undefined' ? !navigator.onLine : false,
+  );
+  const [isOfflineSnapshot, setIsOfflineSnapshot] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+
   const [selectedInningsView, setSelectedInningsView] = useState<number | null>(null);
   const [showAllBalls, setShowAllBalls] = useState(false);
 
@@ -212,6 +243,8 @@ export function MatchDetailPage() {
   const reconnectTimerRef = useRef<number | null>(null);
   const refreshInFlightRef = useRef<boolean>(false);
   const refreshQueuedRef = useRef<boolean>(false);
+  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  const latestBallsRef = useRef<BallEventDto[]>([]);
 
   const refreshPredictionsAndLeaderboard = useCallback(
     async (id: string) => {
@@ -240,6 +273,15 @@ export function MatchDetailPage() {
       refreshInFlightRef.current = true;
       try {
         const res = await apiClient.getMatch(id);
+        const syncedAt = new Date().toISOString();
+        setIsOfflineSnapshot(false);
+        setLastSyncedAt(syncedAt);
+        void saveCachedMatchScorecard({
+          matchId: id,
+          match: res.match,
+          balls: latestBallsRef.current,
+          lastSyncedAt: syncedAt,
+        });
         let cycleChanged = false;
         setPageState((prev) => {
           if (prev.status !== 'ready') return prev;
@@ -312,13 +354,39 @@ export function MatchDetailPage() {
         }
       }
 
+      const syncedAt = new Date().toISOString();
+      latestBallsRef.current = merged;
       setBalls(merged);
       setChatMessages(chatRes.messages);
       setLeaderboard(lbRes.leaderboard);
       setMyPredictions(predRes.predictions);
+      setIsOfflineSnapshot(false);
+      setLastSyncedAt(syncedAt);
       setPageState({ status: 'ready', match: matchRes.match });
+      void saveCachedMatchScorecard({
+        matchId: resolvedMatchId,
+        match: matchRes.match,
+        balls: merged,
+        lastSyncedAt: syncedAt,
+      });
     } catch (err) {
-      if (err instanceof ApiClientError && err.status === 404) {
+      const cached = await loadCachedMatchScorecard(resolvedMatchId);
+      const isNetworkFailure =
+        (typeof navigator !== 'undefined' && !navigator.onLine) ||
+        (err instanceof ApiClientError && err.status === 0);
+
+      if (cached && isNetworkFailure) {
+        latestBallsRef.current = cached.balls;
+        lastSeqRef.current =
+          cached.balls.length > 0
+            ? cached.balls[cached.balls.length - 1]!.seq
+            : cached.match.lastSeq;
+        setBalls(cached.balls);
+        setIsOfflineSnapshot(true);
+        setLastSyncedAt(cached.lastSyncedAt);
+        setWsStatus('disconnected');
+        setPageState({ status: 'ready', match: cached.match });
+      } else if (err instanceof ApiClientError && err.status === 404) {
         setPageState({ status: 'not_found', message: err.message });
       } else {
         setPageState({
@@ -336,11 +404,43 @@ export function MatchDetailPage() {
     void loadInitialMatch();
   }, [loadInitialMatch]);
 
+  // Automatic offline detection & resynchronization when connectivity returns (M8)
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsBrowserOffline(false);
+      if (resolvedMatchId) {
+        void loadInitialMatch();
+        setReconnectTrigger((n) => n + 1);
+      }
+    };
+    const handleOffline = () => {
+      setIsBrowserOffline(true);
+      setWsStatus('disconnected');
+    };
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, [loadInitialMatch, resolvedMatchId]);
+
+  useEffect(() => {
+    return () => {
+      recognitionRef.current?.abort();
+      stopSpeakingText();
+    };
+  }, []);
+
   const readyMatchId = pageState.status === 'ready' ? pageState.match.id : '';
 
   // WebSocket lifecycle (connects after match loads; reconnects using lastSeqRef)
   useEffect(() => {
-    if (!readyMatchId) {
+    if (
+      !readyMatchId ||
+      isBrowserOffline ||
+      (typeof navigator !== 'undefined' && !navigator.onLine)
+    ) {
       return;
     }
 
@@ -361,7 +461,13 @@ export function MatchDetailPage() {
           socket.close();
           return;
         }
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          socket.close();
+          return;
+        }
         reconnectAttempt = 0;
+        setIsBrowserOffline(false);
+        setIsOfflineSnapshot(false);
         setWsStatus('live');
       };
 
@@ -374,8 +480,12 @@ export function MatchDetailPage() {
             if (payload.ball.seq > lastSeqRef.current) {
               lastSeqRef.current = payload.ball.seq;
             }
+            const syncedAt = new Date().toISOString();
+            setIsOfflineSnapshot(false);
+            setLastSyncedAt(syncedAt);
             setBalls((prevBalls) => {
               const nextBalls = mergeBallEvents(prevBalls, [payload.ball]);
+              latestBallsRef.current = nextBalls;
               setPageState((prevPage) => {
                 if (prevPage.status !== 'ready') return prevPage;
                 const { match: derivedMatch, needsServerMetadataSync } =
@@ -383,18 +493,26 @@ export function MatchDetailPage() {
                 if (needsServerMetadataSync) {
                   void refreshMatchScorecard(activeMatchId);
                 }
+                void saveCachedMatchScorecard({
+                  matchId: activeMatchId,
+                  match: derivedMatch,
+                  balls: nextBalls,
+                  lastSyncedAt: syncedAt,
+                });
                 return { status: 'ready', match: derivedMatch };
               });
               return nextBalls;
             });
           } else if (payload.type === 'commentary') {
-            setBalls((prev) =>
-              prev.map((b) =>
+            setBalls((prev) => {
+              const nextBalls = prev.map((b) =>
                 b.id === payload.ballId || b.seq === payload.seq
                   ? { ...b, commentary: payload.commentary }
                   : b,
-              ),
-            );
+              );
+              latestBallsRef.current = nextBalls;
+              return nextBalls;
+            });
           } else if (payload.type === 'chat') {
             setChatMessages((prev) =>
               prev.some((m) => m.id === payload.message.id)
@@ -445,6 +563,7 @@ export function MatchDetailPage() {
     };
   }, [
     readyMatchId,
+    isBrowserOffline,
     reconnectTrigger,
     refreshMatchScorecard,
     refreshPredictionsAndLeaderboard,
@@ -463,9 +582,15 @@ export function MatchDetailPage() {
     setReconnectTrigger((n) => n + 1);
   }
 
+  const isOfflineMode = isBrowserOffline || isOfflineSnapshot;
+
   async function handleSendChat(e: FormEvent) {
     e.preventDefault();
     if (!token || !readyMatchId) return;
+    if (isOfflineMode) {
+      setChatError('You are offline. Reconnect to send fan chat messages.');
+      return;
+    }
     const trimmed = chatInput.trim();
     if (!trimmed) {
       setChatError('Message cannot be empty.');
@@ -497,6 +622,13 @@ export function MatchDetailPage() {
   async function handleSubmitPrediction(e: FormEvent) {
     e.preventDefault();
     if (!token || !readyMatchId || pageState.status !== 'ready') return;
+    if (isOfflineMode) {
+      setPredFeedback({
+        kind: 'error',
+        message: 'You are offline. Reconnect to submit over predictions.',
+      });
+      return;
+    }
     setPredFeedback(null);
     setPredSubmitting(true);
     try {
@@ -527,8 +659,35 @@ export function MatchDetailPage() {
     }
   }
 
-  async function submitAskQuestion(questionText: string) {
+  function speakEntry(entryId: string, answerText: string) {
+    speakAnswerText(answerText, {
+      onStart: () => {
+        setIsSpeaking(true);
+        setSpeakingEntryId(entryId);
+      },
+      onEnd: () => {
+        setIsSpeaking(false);
+        setSpeakingEntryId(null);
+      },
+      onError: () => {
+        setIsSpeaking(false);
+        setSpeakingEntryId(null);
+      },
+    });
+  }
+
+  function handleStopSpeaking() {
+    stopSpeakingText();
+    setIsSpeaking(false);
+    setSpeakingEntryId(null);
+  }
+
+  async function submitAskQuestion(questionText: string, shouldSpeak = false) {
     if (!readyMatchId) return;
+    if (isOfflineMode) {
+      setAskError('You are offline. Ask the Match requires an active internet connection.');
+      return;
+    }
     const trimmed = questionText.trim();
     if (!trimmed) {
       setAskError('Please enter a question about the match.');
@@ -538,15 +697,19 @@ export function MatchDetailPage() {
     setAsking(true);
     try {
       const res = await apiClient.askMatch(readyMatchId, trimmed);
+      const entryId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       setAskThread((prev) => [
         ...prev.slice(-11),
         {
-          id: `${Date.now()}-${prev.length + 1}`,
+          id: entryId,
           question: trimmed,
           answer: res.answer,
         },
       ]);
       setAskQuestion('');
+      if ((shouldSpeak || autoSpeak) && isSpeechSynthesisSupported()) {
+        speakEntry(entryId, res.answer);
+      }
     } catch (err) {
       setAskError(
         err instanceof ApiClientError ? err.message : 'Unable to query match.',
@@ -558,7 +721,89 @@ export function MatchDetailPage() {
 
   async function handleAskMatch(e: FormEvent) {
     e.preventDefault();
-    await submitAskQuestion(askQuestion);
+    await submitAskQuestion(askQuestion, false);
+  }
+
+  function handleToggleVoiceInput() {
+    if (voiceListening) {
+      recognitionRef.current?.stop();
+      setVoiceListening(false);
+      return;
+    }
+
+    if (isOfflineMode) {
+      setAskError('You are offline. Voice Ask the Match requires an active connection.');
+      return;
+    }
+
+    const RecognitionCtor = getSpeechRecognitionConstructor();
+    if (!RecognitionCtor) {
+      setAskError(
+        'Voice input is not supported in this browser. Type your question below.',
+      );
+      return;
+    }
+
+    setAskError(null);
+    try {
+      const recognition = new RecognitionCtor();
+      recognition.lang = 'en-IN';
+      recognition.interimResults = true;
+      recognition.continuous = false;
+      recognition.maxAlternatives = 1;
+      recognitionRef.current = recognition;
+
+      let latestTranscript = '';
+
+      recognition.onresult = (event) => {
+        const parts: string[] = [];
+        let hasFinal = false;
+        for (let i = 0; i < event.results.length; i += 1) {
+          const res = event.results[i];
+          const alt = res?.[0];
+          if (alt?.transcript) {
+            parts.push(alt.transcript);
+          }
+          if (res?.isFinal) {
+            hasFinal = true;
+          }
+        }
+        const combined = parts.join(' ').trim();
+        if (combined) {
+          latestTranscript = combined;
+          setAskQuestion(combined);
+        }
+        if (hasFinal && combined) {
+          setVoiceListening(false);
+          recognition.stop();
+          void submitAskQuestion(combined, true);
+          latestTranscript = '';
+        }
+      };
+
+      recognition.onerror = (event) => {
+        setVoiceListening(false);
+        setAskError(mapSpeechErrorMessage(event.error));
+      };
+
+      recognition.onend = () => {
+        setVoiceListening(false);
+        recognitionRef.current = null;
+        if (latestTranscript.trim()) {
+          const finalText = latestTranscript.trim();
+          latestTranscript = '';
+          void submitAskQuestion(finalText, true);
+        }
+      };
+
+      setVoiceListening(true);
+      recognition.start();
+    } catch {
+      setVoiceListening(false);
+      setAskError(
+        'Unable to start voice recognition. Please type your question instead.',
+      );
+    }
   }
 
   if (pageState.status === 'loading') {
@@ -670,36 +915,42 @@ export function MatchDetailPage() {
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <WicketAlertsControl matchId={match.id} compact />
+
           <div
             data-testid="ws-status-badge"
             className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 font-mono text-xs font-semibold ${
-              wsStatus === 'live'
-                ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
-                : wsStatus === 'connecting' || wsStatus === 'reconnecting'
-                  ? 'border-amber-500/35 bg-amber-500/10 text-amber-300'
-                  : 'border-red-500/35 bg-red-500/10 text-red-300'
+              isOfflineMode
+                ? 'border-amber-500/35 bg-amber-500/10 text-amber-300'
+                : wsStatus === 'live'
+                  ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
+                  : wsStatus === 'connecting' || wsStatus === 'reconnecting'
+                    ? 'border-amber-500/35 bg-amber-500/10 text-amber-300'
+                    : 'border-red-500/35 bg-red-500/10 text-red-300'
             }`}
           >
-            {wsStatus === 'live' ? (
+            {!isOfflineMode && wsStatus === 'live' ? (
               <Wifi className="h-3.5 w-3.5" />
-            ) : wsStatus === 'connecting' || wsStatus === 'reconnecting' ? (
+            ) : !isOfflineMode && (wsStatus === 'connecting' || wsStatus === 'reconnecting') ? (
               <RefreshCw className="h-3.5 w-3.5 animate-spin" />
             ) : (
               <WifiOff className="h-3.5 w-3.5" />
             )}
             <span>
-              {wsStatus === 'live'
-                ? 'Live'
-                : wsStatus === 'reconnecting'
-                  ? 'Reconnecting'
-                  : wsStatus === 'connecting'
-                    ? 'Connecting'
-                    : 'Disconnected'}
+              {isOfflineMode
+                ? 'Offline'
+                : wsStatus === 'live'
+                  ? 'Live'
+                  : wsStatus === 'reconnecting'
+                    ? 'Reconnecting'
+                    : wsStatus === 'connecting'
+                      ? 'Connecting'
+                      : 'Disconnected'}
             </span>
           </div>
 
-          {(wsStatus === 'disconnected' || wsStatus === 'reconnecting') && (
+          {!isOfflineMode && (wsStatus === 'disconnected' || wsStatus === 'reconnecting') && (
             <button
               type="button"
               onClick={handleManualReconnect}
@@ -710,6 +961,25 @@ export function MatchDetailPage() {
           )}
         </div>
       </div>
+
+      {/* M8 Offline Banner & Last Synced Timestamp */}
+      {isOfflineMode && (
+        <div
+          role="status"
+          data-testid="offline-banner"
+          className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs text-amber-200"
+        >
+          <span className="flex items-center gap-2 font-medium">
+            <WifiOff className="h-4 w-4 shrink-0" />
+            OFFLINE — Viewing cached scorecard snapshot (read-only until internet reconnects).
+          </span>
+          {lastSyncedAt && (
+            <span data-testid="last-synced-time" className="font-mono text-[11px] text-amber-300">
+              Last synced: {new Date(lastSyncedAt).toLocaleString()}
+            </span>
+          )}
+        </div>
+      )}
 
       {/* Minimal Match Scoreboard */}
       <section className="broadcast-card mt-5 p-5 sm:p-6">
@@ -722,6 +992,11 @@ export function MatchDetailPage() {
               <span className="font-mono text-xs text-slate-400">
                 ID: {match.id}
               </span>
+              {lastSyncedAt && !isOfflineMode && (
+                <span className="font-mono text-[10px] text-slate-500">
+                  Synced {new Date(lastSyncedAt).toLocaleTimeString()}
+                </span>
+              )}
             </div>
             <h1 className="font-display text-xl font-bold text-white sm:text-2xl">
               {match.title}
@@ -733,14 +1008,17 @@ export function MatchDetailPage() {
           </div>
 
           <span
+            data-testid="match-status-pill"
             className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-mono text-xs font-semibold uppercase ${
-              isLive
-                ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/35'
-                : 'bg-slate-800 text-slate-300'
+              isOfflineMode
+                ? 'bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/35'
+                : isLive
+                  ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/35'
+                  : 'bg-slate-800 text-slate-300'
             }`}
           >
-            {isLive && <Radio className="h-3.5 w-3.5 animate-pulse" />}
-            {match.status.toUpperCase()}
+            {!isOfflineMode && isLive && <Radio className="h-3.5 w-3.5 animate-pulse" />}
+            {isOfflineMode ? 'OFFLINE SNAPSHOT' : match.status.toUpperCase()}
           </span>
         </div>
 
@@ -1075,14 +1353,18 @@ export function MatchDetailPage() {
                   type="text"
                   value={chatInput}
                   onChange={(e) => setChatInput(e.target.value)}
-                  placeholder="Cheer responsibly (max 5 msgs / 10s)..."
-                  disabled={chatSending}
+                  placeholder={
+                    isOfflineMode
+                      ? 'Offline — reconnect to chat...'
+                      : 'Cheer responsibly (max 5 msgs / 10s)...'
+                  }
+                  disabled={chatSending || isOfflineMode}
                   aria-label="Fan chat message"
-                  className="min-w-0 flex-1 rounded-lg border border-slate-800 bg-pitch-950 px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-emerald-400 focus:outline-none"
+                  className="min-w-0 flex-1 rounded-lg border border-slate-800 bg-pitch-950 px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-emerald-400 focus:outline-none disabled:opacity-60"
                 />
                 <button
                   type="submit"
-                  disabled={chatSending || !chatInput.trim()}
+                  disabled={chatSending || isOfflineMode || !chatInput.trim()}
                   aria-label="Send chat message"
                   className="inline-flex items-center justify-center rounded-lg bg-emerald-500 px-3.5 py-2 text-pitch-950 transition hover:bg-emerald-400 disabled:opacity-50"
                 >
@@ -1241,10 +1523,14 @@ export function MatchDetailPage() {
 
                   <button
                     type="submit"
-                    disabled={predSubmitting}
+                    disabled={predSubmitting || isOfflineMode}
                     className="w-full rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-pitch-950 transition hover:bg-emerald-400 disabled:opacity-60"
                   >
-                    {predSubmitting ? 'Submitting...' : 'Lock Over Prediction'}
+                    {isOfflineMode
+                      ? 'Offline — Predictions Disabled'
+                      : predSubmitting
+                        ? 'Submitting...'
+                        : 'Lock Over Prediction'}
                   </button>
                 </form>
 
@@ -1364,13 +1650,49 @@ export function MatchDetailPage() {
                 aria-label="Ask the Match Chat"
                 className="flex flex-1 flex-col gap-2.5 border-t border-slate-800 pt-3.5"
               >
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-slate-300">
                     2 · Ask the Match Chat
                   </span>
-                  <span className="font-mono text-[10px] text-slate-500">
-                    DB-only · Guardrails active
-                  </span>
+                  <div className="flex items-center gap-2">
+                    {isSpeechSynthesisSupported() && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (autoSpeak && isSpeaking) handleStopSpeaking();
+                          setAutoSpeak((v) => !v);
+                        }}
+                        aria-pressed={autoSpeak}
+                        className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-mono text-[10px] transition ${
+                          autoSpeak
+                            ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30'
+                            : 'bg-pitch-950 text-slate-400 ring-1 ring-white/10'
+                        }`}
+                        title="Automatically speak Match AI replies"
+                      >
+                        {autoSpeak ? (
+                          <Volume2 className="h-3 w-3" />
+                        ) : (
+                          <VolumeX className="h-3 w-3" />
+                        )}
+                        {autoSpeak ? 'Voice On' : 'Voice Muted'}
+                      </button>
+                    )}
+                    {isSpeaking && (
+                      <button
+                        type="button"
+                        onClick={handleStopSpeaking}
+                        aria-label="Stop spoken response"
+                        className="inline-flex items-center gap-1 rounded bg-red-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-red-200 ring-1 ring-red-500/35 hover:bg-red-500/25"
+                      >
+                        <Square className="h-2.5 w-2.5 fill-current" />
+                        Stop Speaking
+                      </button>
+                    )}
+                    <span className="font-mono text-[10px] text-slate-500">
+                      DB-only · Guardrails active
+                    </span>
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap gap-1.5">
@@ -1383,7 +1705,7 @@ export function MatchDetailPage() {
                     <button
                       key={sample}
                       type="button"
-                      disabled={asking}
+                      disabled={asking || isOfflineMode}
                       onClick={() => {
                         setAskQuestion(sample);
                         void submitAskQuestion(sample);
@@ -1406,14 +1728,50 @@ export function MatchDetailPage() {
                           {entry.question}
                         </div>
                         <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/5 px-3 py-2 leading-relaxed text-slate-200">
-                          <span className="font-mono text-[10px] uppercase text-emerald-400">
-                            Match AI ·{' '}
-                          </span>
-                          {entry.answer}
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <span className="font-mono text-[10px] uppercase text-emerald-400">
+                                Match AI ·{' '}
+                              </span>
+                              {entry.answer}
+                            </div>
+                            {isSpeechSynthesisSupported() && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  speakingEntryId === entry.id
+                                    ? handleStopSpeaking()
+                                    : speakEntry(entry.id, entry.answer)
+                                }
+                                aria-label={
+                                  speakingEntryId === entry.id
+                                    ? 'Stop reading answer'
+                                    : 'Read answer aloud'
+                                }
+                                className="shrink-0 rounded p-1 text-slate-400 transition hover:bg-white/10 hover:text-emerald-300"
+                              >
+                                {speakingEntryId === entry.id ? (
+                                  <Square className="h-3 w-3 fill-current text-red-300" />
+                                ) : (
+                                  <Volume2 className="h-3.5 w-3.5" />
+                                )}
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </div>
                     ))}
                   </div>
+                )}
+
+                {voiceListening && (
+                  <p
+                    role="status"
+                    className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-[11px] text-emerald-200"
+                  >
+                    <Mic className="h-3.5 w-3.5 animate-pulse" />
+                    Listening... speak your cricket question clearly.
+                  </p>
                 )}
 
                 {askError && (
@@ -1426,18 +1784,47 @@ export function MatchDetailPage() {
                 )}
 
                 <form onSubmit={handleAskMatch} className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={handleToggleVoiceInput}
+                    disabled={asking || isOfflineMode}
+                    aria-label={voiceListening ? 'Stop voice input' : 'Ask by voice'}
+                    aria-pressed={voiceListening}
+                    title={
+                      isSpeechRecognitionSupported()
+                        ? voiceListening
+                          ? 'Stop listening'
+                          : 'Ask using microphone'
+                        : 'Speech recognition unavailable in this browser'
+                    }
+                    className={`inline-flex shrink-0 items-center justify-center rounded-lg border px-2.5 py-2 text-xs transition disabled:opacity-50 ${
+                      voiceListening
+                        ? 'border-red-500/50 bg-red-500/20 text-red-200'
+                        : 'border-slate-800 bg-pitch-950 text-emerald-300 hover:border-emerald-400/50'
+                    }`}
+                  >
+                    {voiceListening ? (
+                      <MicOff className="h-4 w-4" />
+                    ) : (
+                      <Mic className="h-4 w-4" />
+                    )}
+                  </button>
                   <input
                     type="text"
                     value={askQuestion}
                     onChange={(e) => setAskQuestion(e.target.value)}
-                    placeholder="Ask about scores, batters, bowlers..."
-                    disabled={asking}
+                    placeholder={
+                      isOfflineMode
+                        ? 'Offline — Ask AI requires connection'
+                        : 'Ask or tap mic (e.g., top scorer)...'
+                    }
+                    disabled={asking || isOfflineMode}
                     aria-label="Ask the Match question"
-                    className="min-w-0 flex-1 rounded-lg border border-slate-800 bg-pitch-950 px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-emerald-400 focus:outline-none"
+                    className="min-w-0 flex-1 rounded-lg border border-slate-800 bg-pitch-950 px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-emerald-400 focus:outline-none disabled:opacity-60"
                   />
                   <button
                     type="submit"
-                    disabled={asking || !askQuestion.trim()}
+                    disabled={asking || isOfflineMode || !askQuestion.trim()}
                     className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-pitch-950 transition hover:bg-emerald-400 disabled:opacity-50"
                   >
                     {asking ? (
