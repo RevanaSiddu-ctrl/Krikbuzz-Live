@@ -11,11 +11,16 @@ import {
   ShieldCheck,
   Tv,
   UserCheck,
+  WifiOff,
 } from 'lucide-react';
 import type { MatchSummaryDto, ServerWsMessage } from '@krikbuzz/shared';
 import { MatchCard } from '../components/MatchCard';
 import { useAuth } from '../context/AuthContext';
 import { ApiClientError, apiClient } from '../lib/api';
+import {
+  loadCachedMatchesList,
+  saveCachedMatchesList,
+} from '../lib/offlineScorecardDb';
 import { buildMatchWsUrl } from '../lib/ws';
 
 const ACTIVE_PAGE_SIZE = 6;
@@ -43,6 +48,11 @@ export function MatchesPage() {
   const [visiblePreviousCount, setVisiblePreviousCount] = useState(PREVIOUS_PAGE_SIZE);
   const [searchInput, setSearchInput] = useState('');
   const [activeSearch, setActiveSearch] = useState('');
+  const [isBrowserOffline, setIsBrowserOffline] = useState(
+    typeof navigator !== 'undefined' ? !navigator.onLine : false,
+  );
+  const [isOfflineSnapshot, setIsOfflineSnapshot] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
 
   const fetchMatches = useCallback(
     async (isBackgroundRefresh = false, searchOverride?: string) => {
@@ -61,6 +71,18 @@ export function MatchesPage() {
               search: queryText,
             })
           : await apiClient.getMatches();
+
+        const syncedAt = new Date().toISOString();
+        setIsOfflineSnapshot(false);
+        setLastSyncedAt(syncedAt);
+        if (!queryText) {
+          void saveCachedMatchesList({
+            matches: data.matches,
+            total: data.total ?? data.matches.length,
+            hasMore: data.hasMore ?? false,
+            lastSyncedAt: syncedAt,
+          });
+        }
         setState({
           status: 'ready',
           matches: data.matches,
@@ -68,17 +90,45 @@ export function MatchesPage() {
           hasMore: data.hasMore ?? false,
         });
       } catch (err) {
-        const message =
-          err instanceof ApiClientError
-            ? err.message
-            : 'Failed to load matches from Krikbuzz Live API.';
-        setState({ status: 'error', message });
+        const cached = await loadCachedMatchesList();
+        if (cached && (!navigator.onLine || (err instanceof ApiClientError && err.status === 0))) {
+          setIsOfflineSnapshot(true);
+          setLastSyncedAt(cached.lastSyncedAt);
+          setState({
+            status: 'ready',
+            matches: cached.matches,
+            total: cached.total,
+            hasMore: false,
+          });
+        } else {
+          const message =
+            err instanceof ApiClientError
+              ? err.message
+              : 'Failed to load matches from Krikbuzz Live API.';
+          setState({ status: 'error', message });
+        }
       } finally {
         setRefreshing(false);
       }
     },
     [activeSearch],
   );
+
+  useEffect(() => {
+    const onOnline = () => {
+      setIsBrowserOffline(false);
+      void fetchMatches(true);
+    };
+    const onOffline = () => {
+      setIsBrowserOffline(true);
+    };
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, [fetchMatches]);
 
   const loadMoreMatches = useCallback(async () => {
     if (state.status !== 'ready' || loadingMore || !state.hasMore) return;
@@ -210,11 +260,26 @@ export function MatchesPage() {
       <section className="broadcast-card stadium-grid relative overflow-hidden p-5 sm:p-8">
         <div className="flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
           <div className="space-y-2.5">
-            <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-300">
-              <Radio className="h-3.5 w-3.5 animate-pulse" />
-              {state.status === 'ready'
-                ? `${liveCount} Live Match${liveCount === 1 ? '' : 'es'} Broadcasting`
-                : 'Krikbuzz Live Match Centre'}
+            <div
+              className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium ${
+                isBrowserOffline || isOfflineSnapshot
+                  ? 'border-amber-500/35 bg-amber-500/10 text-amber-300'
+                  : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+              }`}
+            >
+              {isBrowserOffline || isOfflineSnapshot ? (
+                <>
+                  <WifiOff className="h-3.5 w-3.5" />
+                  OFFLINE · Cached Match Snapshot
+                </>
+              ) : (
+                <>
+                  <Radio className="h-3.5 w-3.5 animate-pulse" />
+                  {state.status === 'ready'
+                    ? `${liveCount} Live Match${liveCount === 1 ? '' : 'es'} Broadcasting`
+                    : 'Krikbuzz Live Match Centre'}
+                </>
+              )}
             </div>
 
             <h1 className="font-display text-2xl font-bold tracking-tight text-white sm:text-4xl">
@@ -265,6 +330,23 @@ export function MatchesPage() {
       </section>
 
       {/* Match Feed Section */}
+      {(isBrowserOffline || isOfflineSnapshot) && (
+        <div
+          role="status"
+          className="mt-5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs text-amber-200"
+        >
+          <span className="flex items-center gap-2 font-medium">
+            <WifiOff className="h-4 w-4 shrink-0" />
+            OFFLINE — Viewing cached match list. Live updates resume automatically once back online.
+          </span>
+          {lastSyncedAt && (
+            <span className="font-mono text-[11px] text-amber-300">
+              Last synced: {new Date(lastSyncedAt).toLocaleString()}
+            </span>
+          )}
+        </div>
+      )}
+
       <section className="mt-7" aria-label="Available matches">
         {state.status === 'loading' && (
           <div className="space-y-4" role="status" aria-label="Loading matches">

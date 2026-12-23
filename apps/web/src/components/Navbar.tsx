@@ -1,18 +1,47 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { LogOut, Menu, Radio, ShieldCheck, User, X } from 'lucide-react';
+import { Download, LogOut, Menu, Radio, ShieldCheck, User, WifiOff, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { apiClient } from '../lib/api';
+import { usePwaInstallPrompt } from '../lib/pwa';
 
 export function Navbar() {
   const { user, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [isBrowserOffline, setIsBrowserOffline] = useState(
+    typeof navigator !== 'undefined' ? !navigator.onLine : false,
+  );
   const [apiOnline, setApiOnline] = useState<'checking' | 'online' | 'offline'>('checking');
+  const { canInstall, triggerInstall } = usePwaInstallPrompt();
+
+  useEffect(() => {
+    const goOnline = () => {
+      setIsBrowserOffline(false);
+      void apiClient
+        .getHealth()
+        .then((res) => setApiOnline(res.status === 'ok' ? 'online' : 'offline'))
+        .catch(() => setApiOnline('offline'));
+    };
+    const goOffline = () => {
+      setIsBrowserOffline(true);
+      setApiOnline('offline');
+    };
+    window.addEventListener('online', goOnline);
+    window.addEventListener('offline', goOffline);
+    return () => {
+      window.removeEventListener('online', goOnline);
+      window.removeEventListener('offline', goOffline);
+    };
+  }, []);
 
   useEffect(() => {
     let mounted = true;
+    if (isBrowserOffline) {
+      setApiOnline('offline');
+      return;
+    }
     apiClient
       .getHealth()
       .then((res) => {
@@ -29,7 +58,7 @@ export function Navbar() {
     return () => {
       mounted = false;
     };
-  }, [location.pathname]);
+  }, [isBrowserOffline, location.pathname]);
 
   useEffect(() => {
     setMobileMenuOpen(false);
@@ -91,26 +120,40 @@ export function Navbar() {
             </>
           )}
 
+          {canInstall && (
+            <button
+              type="button"
+              onClick={() => void triggerInstall()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/25"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Install App
+            </button>
+          )}
+
           <div
             className="flex items-center gap-2 rounded-full border border-white/10 bg-pitch-900 px-3 py-1.5 text-xs"
             title="Live backend /api/health status"
           >
-            <span
-              className={`h-2 w-2 rounded-full ${
-                apiOnline === 'online'
-                  ? 'bg-emerald-400 animate-pulse'
-                  : apiOnline === 'offline'
-                    ? 'bg-red-500'
-                    : 'bg-amber-400'
-              }`}
-            />
+            {isBrowserOffline || apiOnline === 'offline' ? (
+              <WifiOff className="h-3.5 w-3.5 text-red-400" />
+            ) : (
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  apiOnline === 'online' ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'
+                }`}
+              />
+            )}
             <span className="font-mono text-slate-300">
-              API:{' '}
-              {apiOnline === 'online'
-                ? 'ONLINE'
-                : apiOnline === 'offline'
-                  ? 'OFFLINE'
-                  : 'CHECKING'}
+              {isBrowserOffline
+                ? 'OFFLINE'
+                : `API: ${
+                    apiOnline === 'online'
+                      ? 'ONLINE'
+                      : apiOnline === 'offline'
+                        ? 'OFFLINE'
+                        : 'CHECKING'
+                  }`}
             </span>
           </div>
 
@@ -203,6 +246,17 @@ export function Navbar() {
                   </Link>
                 )}
               </>
+            )}
+
+            {canInstall && (
+              <button
+                type="button"
+                onClick={() => void triggerInstall()}
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/15 px-3.5 py-2.5 text-sm font-semibold text-emerald-200"
+              >
+                <Download className="h-4 w-4" />
+                Install Krikbuzz App
+              </button>
             )}
 
             <div className="flex items-center justify-between rounded-xl border border-white/10 bg-pitch-950 px-3 py-2 text-xs">
