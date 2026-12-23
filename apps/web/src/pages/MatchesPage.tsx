@@ -255,77 +255,74 @@ export function MatchesPage() {
   ).length;
 
   return (
-    <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-10">
-      {/* Broadcast Hero Header */}
-      <section className="broadcast-card stadium-grid relative overflow-hidden p-5 sm:p-8">
-        <div className="flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
-          <div className="space-y-2.5">
-            <div
-              className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium ${
-                isBrowserOffline || isOfflineSnapshot
-                  ? 'border-amber-500/35 bg-amber-500/10 text-amber-300'
-                  : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+    <main className="mx-auto max-w-6xl px-4 py-5 sm:px-6 sm:py-7">
+      {/* Minimal Match Dashboard Header */}
+      <section className="flex flex-col gap-4 border-b border-zinc-800/80 pb-5 md:flex-row md:items-center md:justify-between">
+        <div className="space-y-1">
+          <div
+            className={`inline-flex items-center gap-2 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
+              isBrowserOffline || isOfflineSnapshot
+                ? 'border-amber-500/35 bg-amber-500/10 text-amber-300'
+                : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+            }`}
+          >
+            {isBrowserOffline || isOfflineSnapshot ? (
+              <>
+                <WifiOff className="h-3 w-3" />
+                OFFLINE · Cached Match Snapshot
+              </>
+            ) : (
+              <>
+                <Radio className="h-3 w-3 animate-pulse" />
+                {state.status === 'ready'
+                  ? `${liveCount} Live Match${liveCount === 1 ? '' : 'es'}`
+                  : 'Krikbuzz Live'}
+              </>
+            )}
+          </div>
+
+          <h1 className="font-display text-2xl font-bold tracking-tight text-white">
+            Live Cricket Match Centre
+          </h1>
+          <p className="text-xs text-zinc-400 sm:text-sm">
+            Open any match for live scores, over-by-over feed, predictions, and chat.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void fetchMatches(state.status === 'ready')}
+            disabled={state.status === 'loading' || refreshing}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-pitch-900 px-3 py-2 text-xs font-medium text-zinc-200 transition hover:border-zinc-700 hover:text-white disabled:opacity-60"
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 text-emerald-400 ${
+                state.status === 'loading' || refreshing ? 'animate-spin' : ''
               }`}
+            />
+            Refresh Feed
+          </button>
+
+          {user?.role === 'admin' && (
+            <Link
+              to="/admin"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/20"
             >
-              {isBrowserOffline || isOfflineSnapshot ? (
-                <>
-                  <WifiOff className="h-3.5 w-3.5" />
-                  OFFLINE · Cached Match Snapshot
-                </>
-              ) : (
-                <>
-                  <Radio className="h-3.5 w-3.5 animate-pulse" />
-                  {state.status === 'ready'
-                    ? `${liveCount} Live Match${liveCount === 1 ? '' : 'es'} Broadcasting`
-                    : 'Krikbuzz Live Match Centre'}
-                </>
-              )}
-            </div>
+              <ShieldCheck className="h-3.5 w-3.5 text-amber-400" />
+              Admin Console
+            </Link>
+          )}
 
-            <h1 className="font-display text-2xl font-bold tracking-tight text-white sm:text-4xl">
-              Live Cricket Match Centre
-            </h1>
-            <p className="max-w-2xl text-sm leading-relaxed text-slate-300 sm:text-base">
-              Select any match below to open real-time ball-by-ball commentary,
-              predictions, live fan chat, and grounded match insights.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => void fetchMatches(state.status === 'ready')}
-              disabled={state.status === 'loading' || refreshing}
-              className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-pitch-850 px-4 py-2.5 text-sm font-medium text-slate-100 transition hover:border-emerald-400/40 hover:bg-pitch-800 disabled:opacity-60"
+          {user && (
+            <Link
+              to="/account"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-pitch-900 px-3 py-2 text-xs font-medium text-zinc-200 transition hover:border-zinc-700 hover:text-white"
             >
-              <RefreshCw
-                className={`h-4 w-4 text-emerald-400 ${
-                  state.status === 'loading' || refreshing ? 'animate-spin' : ''
-                }`}
-              />
-              Refresh Feed
-            </button>
-
-            {user?.role === 'admin' && (
-              <Link
-                to="/admin"
-                className="inline-flex items-center gap-2 rounded-xl border border-amber-500/35 bg-amber-500/15 px-4 py-2.5 text-sm font-semibold text-amber-200 transition hover:bg-amber-500/25"
-              >
-                <ShieldCheck className="h-4 w-4 text-amber-400" />
-                Admin Console
-              </Link>
-            )}
-
-            {user && (
-              <Link
-                to="/account"
-                className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-pitch-950 px-4 py-2.5 text-sm font-medium text-slate-200 transition hover:border-white/30"
-              >
-                <UserCheck className="h-4 w-4 text-emerald-400" />
-                Account
-              </Link>
-            )}
-          </div>
+              <UserCheck className="h-3.5 w-3.5 text-emerald-400" />
+              Account
+            </Link>
+          )}
         </div>
       </section>
 

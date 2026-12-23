@@ -110,18 +110,21 @@ function buildLiveCommentaryPulse(
 
 function getBallBadgeStyle(ball: BallEventDto): string {
   if (ball.isWicket) {
-    return 'bg-red-500/20 text-red-300 ring-1 ring-red-500/50';
+    return 'bg-red-500/15 text-red-300 ring-1 ring-red-500/40';
   }
   if (ball.runsOffBat === 6) {
-    return 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/50';
+    return 'bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/40';
   }
   if (ball.runsOffBat === 4) {
-    return 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/50';
+    return 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/40';
   }
   if (ball.extraType !== 'none') {
-    return 'bg-sky-500/15 text-sky-300 ring-1 ring-sky-500/35';
+    return 'bg-zinc-800 text-zinc-200 ring-1 ring-zinc-700';
   }
-  return 'bg-white/10 text-slate-200 ring-1 ring-white/15';
+  if (ball.runsOffBat === 0) {
+    return 'bg-pitch-850 text-zinc-400 ring-1 ring-zinc-800';
+  }
+  return 'bg-pitch-850 text-zinc-100 ring-1 ring-zinc-700/80';
 }
 
 function getBallBadgeText(ball: BallEventDto): string {
@@ -130,7 +133,50 @@ function getBallBadgeText(ball: BallEventDto): string {
   if (ball.extraType === 'no_ball') return `${ball.totalRuns}nb`;
   if (ball.extraType === 'bye') return `${ball.extras}b`;
   if (ball.extraType === 'leg_bye') return `${ball.extras}lb`;
+  if (ball.runsOffBat === 0) return '•';
   return String(ball.runsOffBat);
+}
+
+interface OverFeedGroup {
+  key: string;
+  inningsNumber: number;
+  overNumber: number;
+  overRuns: number;
+  overWickets: number;
+  ballsNewestFirst: BallEventDto[];
+  timelineOldestFirst: BallEventDto[];
+}
+
+function groupBallsByOver(ballsNewestFirst: BallEventDto[]): OverFeedGroup[] {
+  const groups: OverFeedGroup[] = [];
+  const groupMap = new Map<string, OverFeedGroup>();
+
+  for (const ball of ballsNewestFirst) {
+    const key = `${ball.inningsNumber}-${ball.overNumber}`;
+    let group = groupMap.get(key);
+    if (!group) {
+      group = {
+        key,
+        inningsNumber: ball.inningsNumber,
+        overNumber: ball.overNumber,
+        overRuns: 0,
+        overWickets: 0,
+        ballsNewestFirst: [],
+        timelineOldestFirst: [],
+      };
+      groupMap.set(key, group);
+      groups.push(group);
+    }
+    group.ballsNewestFirst.push(ball);
+    group.overRuns += ball.totalRuns;
+    if (ball.isWicket) group.overWickets += 1;
+  }
+
+  for (const group of groups) {
+    group.timelineOldestFirst = [...group.ballsNewestFirst].reverse();
+  }
+
+  return groups;
 }
 
 /**
@@ -243,6 +289,7 @@ export function MatchDetailPage() {
 
   const [selectedInningsView, setSelectedInningsView] = useState<number | null>(null);
   const [showAllBalls, setShowAllBalls] = useState(false);
+  const [showScrollLatestChat, setShowScrollLatestChat] = useState(false);
   const [wicketToast, setWicketToast] = useState<{
     ballId: string;
     headline: string;
@@ -258,6 +305,8 @@ export function MatchDetailPage() {
   const latestBallsRef = useRef<BallEventDto[]>([]);
   const pendingLiveWicketIdRef = useRef<string | null>(null);
   const lastNotifiedBallIdRef = useRef<string | null>(null);
+  const chatListRef = useRef<HTMLDivElement | null>(null);
+  const isChatPinnedBottomRef = useRef<boolean>(true);
 
   const refreshPredictionsAndLeaderboard = useCallback(
     async (id: string) => {
@@ -649,6 +698,36 @@ export function MatchDetailPage() {
       window.removeEventListener('krikbuzz:alerts-changed', handleAlertsChanged);
   }, []);
 
+  // Auto-scroll Fan Chat upward so newest chats stay visible at the bottom
+  useEffect(() => {
+    const el = chatListRef.current;
+    if (!el) return;
+    if (isChatPinnedBottomRef.current) {
+      el.scrollTop = el.scrollHeight;
+      setShowScrollLatestChat(false);
+    } else if (chatMessages.length > 0) {
+      setShowScrollLatestChat(true);
+    }
+  }, [chatMessages]);
+
+  function handleChatScroll() {
+    const el = chatListRef.current;
+    if (!el) return;
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 64;
+    isChatPinnedBottomRef.current = nearBottom;
+    if (nearBottom) {
+      setShowScrollLatestChat(false);
+    }
+  }
+
+  function scrollChatToLatest() {
+    const el = chatListRef.current;
+    if (!el) return;
+    isChatPinnedBottomRef.current = true;
+    el.scrollTop = el.scrollHeight;
+    setShowScrollLatestChat(false);
+  }
+
   function handleManualReconnect() {
     if (reconnectTimerRef.current !== null) {
       window.clearTimeout(reconnectTimerRef.current);
@@ -684,6 +763,7 @@ export function MatchDetailPage() {
     setChatSending(true);
     try {
       const res = await apiClient.sendMatchChat(readyMatchId, trimmed, token);
+      isChatPinnedBottomRef.current = true;
       setChatInput('');
       setChatMessages((prev) =>
         prev.some((m) => m.id === res.message.id) ? prev : [...prev, res.message],
@@ -1095,25 +1175,25 @@ export function MatchDetailPage() {
 
       {/* Minimal Match Scoreboard */}
       <section className="broadcast-card mt-5 p-5 sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-800 pb-4">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-zinc-800/80 pb-4">
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded bg-pitch-850 px-2 py-0.5 font-mono text-[11px] font-semibold uppercase text-slate-300">
+              <span className="rounded bg-pitch-850 px-2 py-0.5 font-mono text-[11px] font-semibold uppercase text-zinc-300">
                 {match.format}
               </span>
-              <span className="font-mono text-xs text-slate-400">
-                ID: {match.id}
+              <span className="font-mono text-xs text-zinc-400">
+                {match.id}
               </span>
               {lastSyncedAt && !isOfflineMode && (
-                <span className="font-mono text-[10px] text-slate-500">
-                  Synced {new Date(lastSyncedAt).toLocaleTimeString()}
+                <span className="font-mono text-[10px] text-zinc-500">
+                  · Synced {new Date(lastSyncedAt).toLocaleTimeString()}
                 </span>
               )}
             </div>
             <h1 className="font-display text-xl font-bold text-white sm:text-2xl">
               {match.title}
             </h1>
-            <p className="flex items-center gap-1.5 text-xs text-slate-400">
+            <p className="flex items-center gap-1.5 text-xs text-zinc-400">
               <MapPin className="h-3.5 w-3.5 shrink-0" />
               {match.venue}
             </p>
@@ -1126,7 +1206,7 @@ export function MatchDetailPage() {
                 ? 'bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/35'
                 : isLive
                   ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/35'
-                  : 'bg-slate-800 text-slate-300'
+                  : 'bg-zinc-800 text-zinc-300'
             }`}
           >
             {!isOfflineMode && isLive && <Radio className="h-3.5 w-3.5 animate-pulse" />}
@@ -1135,7 +1215,7 @@ export function MatchDetailPage() {
         </div>
 
         {activeInnings && (
-          <div className="mt-5 grid gap-4 md:grid-cols-12 md:items-center">
+          <div className="mt-5 grid gap-5 md:grid-cols-12 md:items-center">
             <div className="space-y-1.5 md:col-span-6">
               <p className="font-mono text-xs uppercase tracking-wider text-emerald-400">
                 Innings {activeInnings.inningsNumber} · {activeInnings.battingTeam}{' '}
@@ -1153,7 +1233,7 @@ export function MatchDetailPage() {
                 </span>
                 <span
                   data-testid="live-overs"
-                  className="font-mono text-lg tabular-nums text-slate-300"
+                  className="font-mono text-lg tabular-nums text-zinc-400"
                 >
                   ({activeInnings.overs} / {match.oversLimit} ov)
                 </span>
@@ -1166,31 +1246,31 @@ export function MatchDetailPage() {
               )}
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 md:col-span-6">
-              <div className="rounded-lg border border-slate-800 bg-pitch-950 p-3">
-                <p className="text-[11px] uppercase text-slate-400">Score</p>
-                <p className="mt-1 font-mono text-lg font-bold tabular-nums text-white">
+            <div className="grid grid-cols-4 divide-x divide-zinc-800/80 rounded-xl border border-zinc-800/80 bg-pitch-950/70 md:col-span-6">
+              <div className="p-3">
+                <p className="text-[10px] uppercase tracking-wider text-zinc-400">Runs</p>
+                <p className="mt-1 font-mono text-base font-semibold tabular-nums text-white sm:text-lg">
                   {activeInnings.totalRuns}
                 </p>
               </div>
-              <div className="rounded-lg border border-slate-800 bg-pitch-950 p-3">
-                <p className="text-[11px] uppercase text-slate-400">Wickets</p>
-                <p className="mt-1 font-mono text-lg font-bold tabular-nums text-white">
+              <div className="p-3">
+                <p className="text-[10px] uppercase tracking-wider text-zinc-400">Wkts</p>
+                <p className="mt-1 font-mono text-base font-semibold tabular-nums text-white sm:text-lg">
                   {activeInnings.wickets}
                 </p>
               </div>
-              <div className="rounded-lg border border-slate-800 bg-pitch-950 p-3">
-                <p className="text-[11px] uppercase text-slate-400">Run Rate</p>
+              <div className="p-3">
+                <p className="text-[10px] uppercase tracking-wider text-zinc-400">RR</p>
                 <p
                   data-testid="live-run-rate"
-                  className="mt-1 font-mono text-lg font-bold tabular-nums text-white"
+                  className="mt-1 font-mono text-base font-semibold tabular-nums text-white sm:text-lg"
                 >
                   {activeInnings.runRate.toFixed(2)}
                 </p>
               </div>
-              <div className="rounded-lg border border-slate-800 bg-pitch-950 p-3">
-                <p className="text-[11px] uppercase text-slate-400">Extras</p>
-                <p className="mt-1 font-mono text-lg font-bold tabular-nums text-white">
+              <div className="p-3">
+                <p className="text-[10px] uppercase tracking-wider text-zinc-400">Extras</p>
+                <p className="mt-1 font-mono text-base font-semibold tabular-nums text-white sm:text-lg">
                   {activeInnings.extras.total}
                 </p>
               </div>
@@ -1331,122 +1411,173 @@ export function MatchDetailPage() {
 
       {/* Ball Feed + Live Chat / Predictions / Ask the Match */}
       <div className="mt-6 grid gap-6 lg:grid-cols-12">
-        {/* Live Ball-by-Ball Commentary Feed */}
+        {/* Live Ball-by-Ball Commentary Feed (Organized by Over) */}
         <section className="broadcast-card p-5 sm:p-6 lg:col-span-7">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-3.5">
             <div className="flex items-center gap-2">
               <Activity className="h-4 w-4 text-emerald-400" />
-              <h2 className="font-display text-lg font-bold text-white">
+              <h2 className="font-display text-base font-bold text-white">
                 Ball-by-Ball Feed
               </h2>
             </div>
-            <span className="font-mono text-xs text-slate-400">
+            <span className="font-mono text-xs text-zinc-400">
               {currentCycleBalls.length} deliver
               {currentCycleBalls.length === 1 ? 'y' : 'ies'} loaded
             </span>
           </div>
 
           {visibleFeedBalls.length === 0 ? (
-            <div className="py-10 text-center text-sm text-slate-400">
+            <div className="py-10 text-center text-sm text-zinc-400">
               Waiting for the first delivery on the live stream...
             </div>
           ) : (
             <>
-              <ul className="mt-4 space-y-3" data-testid="ball-feed-list">
-              {visibleFeedBalls.map((ball) => (
-                <li
-                  key={ball.seq}
-                  className="flex items-start gap-3 rounded-xl border border-white/10 bg-pitch-950/80 p-3.5 transition"
-                >
-                  <div className="flex shrink-0 flex-col items-center gap-1">
-                    <span
-                      className={`flex h-9 w-9 items-center justify-center rounded-xl font-mono text-xs font-bold ${getBallBadgeStyle(
-                        ball,
-                      )}`}
-                    >
-                      {getBallBadgeText(ball)}
-                    </span>
-                    <span className="font-mono text-[10px] text-slate-500">
-                      #{ball.seq}
-                    </span>
-                  </div>
+              <div className="mt-4 space-y-4" data-testid="ball-feed-list">
+                {groupBallsByOver(visibleFeedBalls).map((overGroup) => (
+                  <div
+                    key={overGroup.key}
+                    className="overflow-hidden rounded-xl border border-zinc-800/80 bg-pitch-950/60"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 bg-pitch-850/70 px-3.5 py-2">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-xs font-semibold text-white">
+                          Over {overGroup.overNumber}
+                        </span>
+                        <span className="font-mono text-[11px] text-zinc-400">
+                          · Inn {overGroup.inningsNumber}
+                        </span>
+                      </div>
 
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-mono text-xs font-semibold text-emerald-300">
-                        Ov {ball.overDisplay} · Inn {ball.inningsNumber}
-                      </span>
-                      <span className="text-xs text-slate-400">
-                        {ball.bowler} to {ball.batter}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {overGroup.timelineOldestFirst.map((chipBall) => (
+                          <span
+                            key={`chip-${chipBall.seq}`}
+                            className={`inline-flex h-5 min-w-[20px] items-center justify-center rounded px-1 font-mono text-[10px] font-semibold ${getBallBadgeStyle(
+                              chipBall,
+                            )}`}
+                          >
+                            {getBallBadgeText(chipBall)}
+                          </span>
+                        ))}
+                        <span className="ml-1.5 font-mono text-[11px] font-medium text-zinc-300">
+                          {overGroup.overRuns} run{overGroup.overRuns === 1 ? '' : 's'}
+                          {overGroup.overWickets > 0
+                            ? ` · ${overGroup.overWickets}w`
+                            : ''}
+                        </span>
+                      </div>
                     </div>
-                    <p className="text-sm leading-relaxed text-slate-200">
-                      {ball.commentary ??
-                        `${ball.bowler} to ${ball.batter}, ${ball.totalRuns} run${ball.totalRuns === 1 ? '' : 's'}.`}
-                    </p>
+
+                    <ul className="divide-y divide-zinc-800/60">
+                      {overGroup.ballsNewestFirst.map((ball) => (
+                        <li
+                          key={ball.seq}
+                          className="flex items-start gap-3 px-3.5 py-3"
+                        >
+                          <span
+                            className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg font-mono text-[11px] font-bold ${getBallBadgeStyle(
+                              ball,
+                            )}`}
+                          >
+                            {getBallBadgeText(ball)}
+                          </span>
+
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-mono text-xs font-semibold text-zinc-300">
+                                {ball.overDisplay}
+                              </span>
+                              <span className="text-xs text-zinc-500">
+                                {ball.bowler} to {ball.batter}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 text-sm leading-snug text-zinc-100">
+                              {ball.commentary ??
+                                `${ball.bowler} to ${ball.batter}, ${ball.totalRuns} run${ball.totalRuns === 1 ? '' : 's'}.`}
+                            </p>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
                   </div>
-                </li>
-              ))}
-            </ul>
-            {orderedBallsNewestFirst.length > 60 && (
-              <div className="mt-3 flex justify-center">
-                <button
-                  type="button"
-                  onClick={() => setShowAllBalls((prev) => !prev)}
-                  className="rounded-xl border border-white/15 bg-pitch-950 px-4 py-2 text-xs font-semibold text-slate-200 transition hover:border-emerald-400/50 hover:text-white"
-                >
-                  {showAllBalls
-                    ? 'Show latest 60 deliveries'
-                    : `Show all ${orderedBallsNewestFirst.length} deliveries`}
-                </button>
+                ))}
               </div>
-            )}
+              {orderedBallsNewestFirst.length > 60 && (
+                <div className="mt-3 flex justify-center">
+                  <button
+                    type="button"
+                    onClick={() => setShowAllBalls((prev) => !prev)}
+                    className="rounded-lg border border-zinc-800 bg-pitch-950 px-4 py-2 text-xs font-semibold text-zinc-200 transition hover:border-zinc-700 hover:text-white"
+                  >
+                    {showAllBalls
+                      ? 'Show latest 60 deliveries'
+                      : `Show all ${orderedBallsNewestFirst.length} deliveries`}
+                  </button>
+                </div>
+              )}
             </>
           )}
         </section>
 
-        {/* Right Column: Always-Active Live Fan Chat + 2-Part Ask AI / Predictions */}
+        {/* Right Column: Always-Active Live Fan Chat (Auto-scrolls upward) + Ask AI / Predictions */}
         <aside className="flex flex-col gap-5 lg:col-span-5">
           {/* Active Live Fan Chat */}
           <section
             aria-label="Live Fan Chat"
             className="broadcast-card flex flex-col gap-3 p-5"
           >
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+            <div className="flex items-center justify-between border-b border-zinc-800/80 pb-3">
               <div className="flex items-center gap-2">
                 <MessageSquare className="h-4 w-4 text-emerald-400" />
                 <h2 className="font-display text-sm font-bold text-white">
                   Live Fan Chat
                 </h2>
               </div>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-emerald-300">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-emerald-300 ring-1 ring-emerald-500/25">
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
                 Active
               </span>
             </div>
 
-            <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
-              {chatMessages.length === 0 ? (
-                <p className="py-6 text-center text-xs text-slate-400">
-                  No fan messages yet. Start the stadium conversation!
-                </p>
-              ) : (
-                chatMessages.map((msg) => (
-                  <div
-                    key={msg.id}
-                    className="rounded-lg border border-slate-800 bg-pitch-950 px-3 py-2 text-xs"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-emerald-300">
-                        {msg.userName}
-                      </span>
-                      <span className="font-mono text-[10px] uppercase text-slate-500">
-                        {msg.userRole}
-                      </span>
+            <div className="relative">
+              <div
+                ref={chatListRef}
+                onScroll={handleChatScroll}
+                data-testid="fan-chat-list"
+                className="h-60 space-y-2 overflow-y-auto pr-1"
+              >
+                {chatMessages.length === 0 ? (
+                  <p className="py-10 text-center text-xs text-zinc-400">
+                    No fan messages yet. Start the stadium conversation!
+                  </p>
+                ) : (
+                  chatMessages.map((msg) => (
+                    <div
+                      key={msg.id}
+                      className="rounded-lg border border-zinc-800/70 bg-pitch-950/80 px-3 py-2 text-xs"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-emerald-300">
+                          {msg.userName}
+                        </span>
+                        <span className="font-mono text-[10px] uppercase text-zinc-500">
+                          {msg.userRole}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-zinc-200">{msg.content}</p>
                     </div>
-                    <p className="mt-1 text-slate-200">{msg.content}</p>
-                  </div>
-                ))
+                  ))
+                )}
+              </div>
+
+              {showScrollLatestChat && (
+                <button
+                  type="button"
+                  onClick={scrollChatToLatest}
+                  className="absolute bottom-2 right-2 rounded-full border border-emerald-500/40 bg-pitch-900/95 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 shadow-sm hover:bg-pitch-850"
+                >
+                  New messages ↓
+                </button>
               )}
             </div>
 

@@ -14,7 +14,7 @@
 
 @layer utilities {
   .broadcast-card {
-    @apply rounded-xl border border-slate-800/90 bg-pitch-900 shadow-broadcast;
+    @apply rounded-xl border border-zinc-800/80 bg-pitch-900;
   }
 
   .stadium-grid {

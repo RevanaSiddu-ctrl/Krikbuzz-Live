@@ -744,4 +744,113 @@ describe('M7 Push Notifications, M8 PWA Offline Scorecard & M9 Voice Ask the Mat
       await screen.findByText(/data is not available in the stored match records/i),
     ).toBeInTheDocument();
   });
+
+  it('UI organization & chat auto-scroll: groups ball feed by over and scrolls fan chat upward on new messages', async () => {
+    const sockets: MockWebSocket[] = [];
+    class TrackedWebSocket extends MockWebSocket {
+      constructor(url: string) {
+        super(url);
+        sockets.push(this);
+      }
+    }
+    Object.defineProperty(window, 'WebSocket', {
+      configurable: true,
+      writable: true,
+      value: TrackedWebSocket,
+    });
+
+    const ball1 = makeBall(1);
+    const ball2: BallEventDto = {
+      ...makeBall(2),
+      overNumber: 2,
+      ballInOver: 1,
+      overDisplay: '1.1',
+      runsOffBat: 0,
+      totalRuns: 0,
+      isBoundary: false,
+      commentary: '1.1 Mitchell Starc to Virat Kohli, no run.',
+    };
+
+    global.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const pathUrl = String(input).replace(/^https?:\/\/[^/]+/, '').split('?')[0] ?? '';
+      if (pathUrl === '/api/auth/me') {
+        return new Response(
+          JSON.stringify({
+            user: { id: 'fan-1', email: 'fan@example.com', name: 'Test Fan', role: 'fan' },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (pathUrl === '/api/health') {
+        return new Response(JSON.stringify({ status: 'ok' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (pathUrl === '/api/matches/demo') {
+        return new Response(JSON.stringify({ match: makeMatchDetail(4, 0, '1.1') }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (pathUrl === '/api/matches/demo/balls') {
+        return new Response(JSON.stringify({ matchId: 'demo', since: 0, balls: [ball1, ball2] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (pathUrl === '/api/matches/demo/chat') {
+        return new Response(JSON.stringify({ matchId: 'demo', messages: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (pathUrl === '/api/matches/demo/leaderboard') {
+        return new Response(JSON.stringify({ matchId: 'demo', leaderboard: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ matchId: 'demo', predictions: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    renderAt('/matches/demo');
+
+    const feed = await screen.findByTestId('ball-feed-list');
+    expect(feed).toHaveTextContent('Over 2');
+    expect(feed).toHaveTextContent('Over 1');
+    expect(feed).toHaveTextContent('4 runs');
+
+    const chatContainer = screen.getByTestId('fan-chat-list');
+    Object.defineProperty(chatContainer, 'scrollHeight', { configurable: true, value: 480 });
+    Object.defineProperty(chatContainer, 'clientHeight', { configurable: true, value: 240 });
+
+    const ws = sockets[0];
+    expect(ws).toBeDefined();
+    await act(async () => {
+      ws!.onmessage?.(
+        new MessageEvent('message', {
+          data: JSON.stringify({
+            type: 'chat',
+            matchId: 'demo',
+            message: {
+              id: 'chat-scroll-1',
+              matchId: 'demo',
+              userId: 'fan-2',
+              userName: 'Fan Two',
+              userRole: 'fan',
+              content: 'Newest message stays visible!',
+              createdAt: new Date().toISOString(),
+            },
+          }),
+        }),
+      );
+    });
+
+    expect(await screen.findByText('Newest message stays visible!')).toBeInTheDocument();
+    expect(chatContainer.scrollTop).toBe(480);
+  });
 });
