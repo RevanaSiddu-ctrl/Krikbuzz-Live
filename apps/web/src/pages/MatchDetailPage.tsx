@@ -4,6 +4,7 @@ import {
   Activity,
   AlertTriangle,
   ArrowLeft,
+  BellRing,
   Bot,
   Loader2,
   MapPin,
@@ -21,6 +22,7 @@ import {
   VolumeX,
   Wifi,
   WifiOff,
+  X,
 } from 'lucide-react';
 import {
   deriveInningsScorecard,
@@ -40,6 +42,10 @@ import {
   loadCachedMatchScorecard,
   saveCachedMatchScorecard,
 } from '../lib/offlineScorecardDb';
+import {
+  getPopupAlertsPreference,
+  showLocalWicketPopup,
+} from '../lib/push';
 import {
   getSpeechRecognitionConstructor,
   isSpeechRecognitionSupported,
@@ -237,6 +243,11 @@ export function MatchDetailPage() {
 
   const [selectedInningsView, setSelectedInningsView] = useState<number | null>(null);
   const [showAllBalls, setShowAllBalls] = useState(false);
+  const [wicketToast, setWicketToast] = useState<{
+    ballId: string;
+    headline: string;
+    detail: string;
+  } | null>(null);
 
   const lastSeqRef = useRef<number>(0);
   const wsRef = useRef<WebSocket | null>(null);
@@ -245,6 +256,8 @@ export function MatchDetailPage() {
   const refreshQueuedRef = useRef<boolean>(false);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const latestBallsRef = useRef<BallEventDto[]>([]);
+  const pendingLiveWicketIdRef = useRef<string | null>(null);
+  const lastNotifiedBallIdRef = useRef<string | null>(null);
 
   const refreshPredictionsAndLeaderboard = useCallback(
     async (id: string) => {
@@ -480,6 +493,9 @@ export function MatchDetailPage() {
             if (payload.ball.seq > lastSeqRef.current) {
               lastSeqRef.current = payload.ball.seq;
             }
+            if (payload.ball.isWicket && getPopupAlertsPreference()) {
+              pendingLiveWicketIdRef.current = payload.ball.id;
+            }
             const syncedAt = new Date().toISOString();
             setIsOfflineSnapshot(false);
             setLastSyncedAt(syncedAt);
@@ -568,6 +584,69 @@ export function MatchDetailPage() {
     refreshMatchScorecard,
     refreshPredictionsAndLeaderboard,
   ]);
+
+  // Trigger pop-up wicket notification on live wicket events when turned on
+  useEffect(() => {
+    const pendingId = pendingLiveWicketIdRef.current;
+    if (!pendingId || pageState.status !== 'ready') return;
+    if (lastNotifiedBallIdRef.current === pendingId) return;
+
+    const wicketBall = balls.find((b) => b.id === pendingId && b.isWicket);
+    if (!wicketBall) return;
+
+    lastNotifiedBallIdRef.current = pendingId;
+    pendingLiveWicketIdRef.current = null;
+
+    if (!getPopupAlertsPreference()) return;
+
+    const inn =
+      pageState.match.innings.find(
+        (i) => i.inningsNumber === wicketBall.inningsNumber,
+      ) ??
+      pageState.match.innings.find(
+        (i) => i.inningsNumber === pageState.match.currentInningsNumber,
+      );
+    const dismissed = wicketBall.dismissedBatter ?? wicketBall.batter;
+    const battingTeam = inn?.battingTeam ?? pageState.match.teamA;
+    const totalRuns = inn?.totalRuns ?? 0;
+    const wickets = inn?.wickets ?? 0;
+    const overs = inn?.overs ?? wicketBall.overDisplay;
+
+    setWicketToast({
+      ballId: wicketBall.id,
+      headline: `WICKET! ${dismissed} out • ${battingTeam} ${totalRuns}/${wickets} (${overs} ov)`,
+      detail: `${pageState.match.title}${wicketBall.wicketType ? ` (${wicketBall.wicketType})` : ''}`,
+    });
+
+    void showLocalWicketPopup({
+      ballId: wicketBall.id,
+      matchTitle: pageState.match.title,
+      dismissedBatter: dismissed,
+      wicketType: wicketBall.wicketType,
+      battingTeam,
+      totalRuns,
+      wickets,
+      overs,
+    });
+  }, [balls, pageState]);
+
+  useEffect(() => {
+    if (!wicketToast) return;
+    const timer = window.setTimeout(() => setWicketToast(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [wicketToast]);
+
+  useEffect(() => {
+    const handleAlertsChanged = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ enabled?: boolean }>).detail;
+      if (detail && detail.enabled === false) {
+        setWicketToast(null);
+      }
+    };
+    window.addEventListener('krikbuzz:alerts-changed', handleAlertsChanged);
+    return () =>
+      window.removeEventListener('krikbuzz:alerts-changed', handleAlertsChanged);
+  }, []);
 
   function handleManualReconnect() {
     if (reconnectTimerRef.current !== null) {
@@ -893,6 +972,32 @@ export function MatchDetailPage() {
 
   return (
     <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
+      {wicketToast && (
+        <div
+          role="status"
+          data-testid="wicket-popup-toast"
+          className="fixed right-4 top-16 z-50 flex max-w-sm items-start gap-3 rounded-2xl border border-red-500/45 bg-pitch-900/95 p-3.5 shadow-2xl shadow-black/60 backdrop-blur"
+        >
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-red-500/20 text-red-400">
+            <BellRing className="h-4 w-4" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-bold text-white">{wicketToast.headline}</p>
+            <p className="mt-0.5 truncate text-[11px] text-slate-300">
+              {wicketToast.detail}
+            </p>
+          </div>
+          <button
+            type="button"
+            aria-label="Dismiss wicket alert"
+            onClick={() => setWicketToast(null)}
+            className="rounded-lg p-1 text-slate-400 transition hover:bg-white/10 hover:text-white"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Top Breadcrumb + WebSocket Connection Badge + Admin shortcut */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">

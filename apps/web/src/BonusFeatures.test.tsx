@@ -260,7 +260,7 @@ describe('M7 Push Notifications, M8 PWA Offline Scorecard & M9 Voice Ask the Mat
     const user = userEvent.setup();
     renderAt('/account');
 
-    const enableBtn = await screen.findByRole('button', { name: /Enable Notifications/i });
+    const enableBtn = await screen.findByRole('button', { name: /Turn on Notifications/i });
     await waitFor(() => expect(enableBtn).toBeEnabled());
     expect(requestPermissionSpy).not.toHaveBeenCalled();
 
@@ -269,18 +269,18 @@ describe('M7 Push Notifications, M8 PWA Offline Scorecard & M9 Voice Ask the Mat
     expect(requestPermissionSpy).toHaveBeenCalledTimes(1);
     expect(await screen.findByText(/permission was denied/i)).toBeInTheDocument();
 
-    // Second click: granted -> subscribes & allows unsubscribe
+    // Second click: granted -> subscribes & toggles to Turn off Notifications
     requestPermissionSpy.mockResolvedValueOnce('granted');
     await user.click(enableBtn);
-    expect(await screen.findByText(/Wicket push alerts enabled/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Notifications turned on/i)).toBeInTheDocument();
     expect(subscribeSpy).toHaveBeenCalledTimes(1);
 
-    const unsubBtn = await screen.findByRole('button', { name: /Unsubscribe/i });
-    await user.click(unsubBtn);
-    expect(await screen.findByText(/Unsubscribed from wicket push notifications/i)).toBeInTheDocument();
+    const turnOffBtn = await screen.findByRole('button', { name: /Turn off Notifications/i });
+    await user.click(turnOffBtn);
+    expect(await screen.findByText(/Notifications turned off/i)).toBeInTheDocument();
   });
 
-  it('M7 regression: awaits activated SW, validates 65-byte P-256 applicationServerKey + userVisibleOnly, and surfaces AbortError push service diagnostics cleanly', async () => {
+  it('M7 regression: awaits activated SW, validates 65-byte P-256 applicationServerKey + userVisibleOnly, logs AbortError, and enables honest tab pop-up alerts without faking server push', async () => {
     const sampleVapidPublicKey =
       'BCigcTAmuHuk8EvUpx8d_hjQA8QBLBg0xmoJB7u6kpqhTtCc0Sk8jxQf26ebF0CQbcso0382GveCbYb9G7xnURU';
     const decodedKey = urlBase64ToUint8Array(sampleVapidPublicKey);
@@ -381,13 +381,14 @@ describe('M7 Push Notifications, M8 PWA Offline Scorecard & M9 Voice Ask the Mat
     const user = userEvent.setup();
     renderAt('/account');
 
-    const enableBtn = await screen.findByRole('button', { name: /Enable Notifications/i });
+    const enableBtn = await screen.findByRole('button', { name: /Turn on Notifications/i });
     await waitFor(() => expect(enableBtn).toBeEnabled());
     await user.click(enableBtn);
 
-    const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent(/AbortError: Registration failed - push service not available/i);
-    expect(alert).toHaveTextContent(/SW state: activated/i);
+    expect(await screen.findByRole('button', { name: /Turn off Notifications/i })).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Live wicket pop-up alerts are active on open match tabs/i),
+    ).toBeInTheDocument();
     expect(readySubscribeSpy).toHaveBeenCalledTimes(1);
     const subOpts = readySubscribeSpy.mock.calls[0]?.[0] as {
       userVisibleOnly: boolean;
@@ -396,7 +397,9 @@ describe('M7 Push Notifications, M8 PWA Offline Scorecard & M9 Voice Ask the Mat
     expect(subOpts.userVisibleOnly).toBe(true);
     expect(new Uint8Array(subOpts.applicationServerKey)).toEqual(decodedKey);
     expect(subscribeApiSpy).not.toHaveBeenCalled();
-    expect(errorSpy).toHaveBeenCalled();
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringContaining('AbortError: Registration failed - push service not available (swState=activated'),
+    );
   });
 
   it('M8: displays cached batting/bowling scorecard when offline, labels snapshot OFFLINE, and auto-syncs on reconnect', async () => {

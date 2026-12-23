@@ -39,15 +39,97 @@ function arrayBufferToBase64(buffer: ArrayBuffer | null): string {
   return window.btoa(binary);
 }
 
+const POPUP_PREF_KEY = 'krikbuzz_wicket_popups_enabled';
+const shownPopupBallIds = new Set<string>();
+
+export function getPopupAlertsPreference(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(POPUP_PREF_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function setPopupAlertsPreference(enabled: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(POPUP_PREF_KEY, enabled ? 'true' : 'false');
+    window.dispatchEvent(new CustomEvent('krikbuzz:alerts-changed', { detail: { enabled } }));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function resetShownWicketPopupsForTesting(): void {
+  shownPopupBallIds.clear();
+}
+
+export async function showLocalWicketPopup(params: {
+  ballId: string;
+  matchTitle: string;
+  dismissedBatter: string;
+  wicketType: string | null;
+  battingTeam: string;
+  totalRuns: number;
+  wickets: number;
+  overs: string;
+}): Promise<boolean> {
+  if (
+    typeof window === 'undefined' ||
+    !('Notification' in window) ||
+    window.Notification.permission !== 'granted'
+  ) {
+    return false;
+  }
+  if (shownPopupBallIds.has(params.ballId)) {
+    return false;
+  }
+  shownPopupBallIds.add(params.ballId);
+  if (shownPopupBallIds.size > 100) {
+    const oldest = shownPopupBallIds.values().next().value;
+    if (oldest) shownPopupBallIds.delete(oldest);
+  }
+
+  const title = `WICKET! ${params.dismissedBatter} out — ${params.battingTeam} ${params.totalRuns}/${params.wickets} (${params.overs} ov)`;
+  const body = `${params.matchTitle}${params.wicketType ? ` • ${params.wicketType}` : ''}`;
+  const options: NotificationOptions = {
+    body,
+    icon: '/icons/icon-192.png',
+    tag: `krikbuzz-wicket-${params.ballId}`,
+  };
+
+  try {
+    if ('serviceWorker' in navigator) {
+      const reg = await navigator.serviceWorker.getRegistration('/').catch(() => undefined);
+      if (reg && 'showNotification' in reg) {
+        await reg.showNotification(title, options);
+        return true;
+      }
+    }
+    new window.Notification(title, options);
+    return true;
+  } catch {
+    try {
+      new window.Notification(title, options);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
 export async function enableWicketPushNotifications(
   token: string,
   options: { matchId?: string | null; wicketsOnly?: boolean } = {},
 ): Promise<{
   status: PushStatusResponse;
   permission: NotificationPermission;
+  mode: 'web_push' | 'tab_popup';
+  diagnostic?: string;
 }> {
-  if (!isWebPushSupported()) {
-    throw new Error('Browser push notifications are not supported in this browser.');
+  if (typeof window === 'undefined' || !('Notification' in window)) {
+    throw new Error('Notifications are not supported in this browser.');
   }
 
   // Only request permission after explicit user click
@@ -57,28 +139,47 @@ export async function enableWicketPushNotifications(
       : await window.Notification.requestPermission();
 
   if (permission !== 'granted') {
+    setPopupAlertsPreference(false);
     throw new Error(
       permission === 'denied'
-        ? 'Notification permission was denied. Enable notifications in browser site settings to receive wicket alerts.'
+        ? 'Notification permission was denied. Allow notifications in browser site settings.'
         : 'Notification permission prompt was dismissed.',
     );
   }
 
+  if (!isWebPushSupported()) {
+    setPopupAlertsPreference(true);
+    const status = await apiClient.getPushStatus(token);
+    return {
+      status,
+      permission,
+      mode: 'tab_popup',
+      diagnostic: 'PushManager unavailable; live tab pop-up notifications enabled.',
+    };
+  }
+
   const vapidConfig = await apiClient.getPushConfig();
   if (!vapidConfig.configured || !vapidConfig.publicKey) {
-    throw new Error(
-      'Push notifications are not configured on the server yet (missing VAPID keys).',
-    );
+    setPopupAlertsPreference(true);
+    const status = await apiClient.getPushStatus(token);
+    return {
+      status,
+      permission,
+      mode: 'tab_popup',
+      diagnostic: 'Server VAPID keys missing; live tab pop-up notifications enabled.',
+    };
   }
 
   const registration = await registerKrikbuzzServiceWorker();
-  if (!registration) {
-    throw new Error('Unable to register Service Worker for push notifications.');
-  }
-  if (!registration.pushManager) {
-    throw new Error(
-      'Service Worker registered, but registration.pushManager is unavailable in this browser.',
-    );
+  if (!registration || !registration.pushManager) {
+    setPopupAlertsPreference(true);
+    const status = await apiClient.getPushStatus(token);
+    return {
+      status,
+      permission,
+      mode: 'tab_popup',
+      diagnostic: 'Service Worker / PushManager unavailable; live tab pop-up notifications enabled.',
+    };
   }
 
   const swState =
@@ -111,9 +212,14 @@ export async function enableWicketPushNotifications(
         errorName === 'AbortError' ||
         /push service not available/i.test(errorMessage)
       ) {
-        throw new Error(
-          `${errorName}: ${errorMessage} (SW state: ${swState}, PushManager: ready). Your browser push service (FCM/autopush) is unavailable here — this typically happens in embedded IDE/webview browsers, Incognito/Guest windows, Brave with "Use Google services for push messaging" disabled, or when a firewall/VPN blocks browser push.`,
-        );
+        setPopupAlertsPreference(true);
+        const status = await apiClient.getPushStatus(token);
+        return {
+          status,
+          permission,
+          mode: 'tab_popup',
+          diagnostic: `${errorName}: ${errorMessage} (SW state: ${swState}, PushManager: ready)`,
+        };
       }
 
       throw new Error(`${errorName}: ${errorMessage}`);
@@ -134,12 +240,14 @@ export async function enableWicketPushNotifications(
     token,
   );
 
-  return { status, permission };
+  setPopupAlertsPreference(true);
+  return { status, permission, mode: 'web_push' };
 }
 
 export async function disableAndUnsubscribePush(
   token: string,
 ): Promise<PushStatusResponse> {
+  setPopupAlertsPreference(false);
   let endpoint: string | undefined;
   if ('serviceWorker' in navigator) {
     const reg = await navigator.serviceWorker.getRegistration('/').catch(() => undefined);
