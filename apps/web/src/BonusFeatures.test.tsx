@@ -11,7 +11,11 @@ import {
   clearOfflineCacheMemoryForTesting,
   saveCachedMatchScorecard,
 } from './lib/offlineScorecardDb';
-import { urlBase64ToUint8Array } from './lib/push';
+import {
+  resetShownWicketPopupsForTesting,
+  showLocalWicketPopup,
+  urlBase64ToUint8Array,
+} from './lib/push';
 import { resetServiceWorkerRegistrationForTesting } from './lib/pwa';
 
 function renderAt(route: string) {
@@ -132,6 +136,7 @@ describe('M7 Push Notifications, M8 PWA Offline Scorecard & M9 Voice Ask the Mat
     localStorage.clear();
     clearOfflineCacheMemoryForTesting();
     resetServiceWorkerRegistrationForTesting();
+    resetShownWicketPopupsForTesting();
     vi.restoreAllMocks();
     Object.defineProperty(window, 'WebSocket', {
       configurable: true,
@@ -400,6 +405,95 @@ describe('M7 Push Notifications, M8 PWA Offline Scorecard & M9 Voice Ask the Mat
     expect(errorSpy).toHaveBeenCalledWith(
       expect.stringContaining('AbortError: Registration failed - push service not available (swState=activated'),
     );
+  });
+
+  it('M7 click navigation: attaches /matches/:id URL to SW showNotification and opens the match on Notification.onclick', async () => {
+    const showNotificationSpy = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: {
+        getRegistration: vi.fn(async () => ({
+          showNotification: showNotificationSpy,
+        })),
+      },
+    });
+    Object.defineProperty(window, 'Notification', {
+      configurable: true,
+      value: { permission: 'granted' },
+    });
+
+    const shownSw = await showLocalWicketPopup({
+      ballId: 'ball-nav-sw',
+      matchId: 'demo',
+      matchTitle: 'India vs Australia',
+      dismissedBatter: 'Virat Kohli',
+      wicketType: 'bowled',
+      battingTeam: 'India',
+      totalRuns: 45,
+      wickets: 2,
+      overs: '4.1',
+    });
+    expect(shownSw).toBe(true);
+    expect(showNotificationSpy).toHaveBeenCalledWith(
+      expect.stringContaining('WICKET! Virat Kohli out'),
+      expect.objectContaining({
+        data: { url: '/matches/demo' },
+      }),
+    );
+
+    // Fallback window.Notification onclick navigates & focuses app
+    const swContent = fs.readFileSync(
+      path.resolve(process.cwd(), 'public/sw.js'),
+      'utf8',
+    );
+    expect(swContent).toContain("new URL(safePath, self.location.origin).href");
+    expect(swContent).toContain('clients.openWindow(targetUrl)');
+
+    let createdNotif: { onclick: (() => void) | null; close: ReturnType<typeof vi.fn> } | null =
+      null;
+    const MockNotificationCtor = vi.fn(function (this: Record<string, unknown>) {
+      const close = vi.fn();
+      const instance = { onclick: null as (() => void) | null, close };
+      createdNotif = instance;
+      return instance;
+    }) as unknown as typeof Notification;
+    Object.defineProperty(MockNotificationCtor, 'permission', {
+      configurable: true,
+      value: 'granted',
+    });
+    Object.defineProperty(window, 'Notification', {
+      configurable: true,
+      value: MockNotificationCtor,
+    });
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: { getRegistration: vi.fn(async () => undefined) },
+    });
+
+    const focusSpy = vi.spyOn(window, 'focus').mockImplementation(() => undefined);
+    const assignSpy = vi.fn();
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { pathname: '/account', assign: assignSpy },
+    });
+
+    const shownWin = await showLocalWicketPopup({
+      ballId: 'ball-nav-win',
+      matchId: 'demo',
+      matchTitle: 'India vs Australia',
+      dismissedBatter: 'Rohit Sharma',
+      wicketType: 'caught',
+      battingTeam: 'India',
+      totalRuns: 50,
+      wickets: 3,
+      overs: '4.3',
+    });
+    expect(shownWin).toBe(true);
+    expect(createdNotif).not.toBeNull();
+    createdNotif!.onclick?.();
+    expect(focusSpy).toHaveBeenCalled();
+    expect(createdNotif!.close).toHaveBeenCalled();
+    expect(assignSpy).toHaveBeenCalledWith('/matches/demo');
   });
 
   it('M8: displays cached batting/bowling scorecard when offline, labels snapshot OFFLINE, and auto-syncs on reconnect', async () => {

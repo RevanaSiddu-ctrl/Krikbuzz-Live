@@ -67,6 +67,7 @@ export function resetShownWicketPopupsForTesting(): void {
 
 export async function showLocalWicketPopup(params: {
   ballId: string;
+  matchId: string;
   matchTitle: string;
   dismissedBatter: string;
   wicketType: string | null;
@@ -91,12 +92,28 @@ export async function showLocalWicketPopup(params: {
     if (oldest) shownPopupBallIds.delete(oldest);
   }
 
+  const targetPath = `/matches/${encodeURIComponent(params.matchId)}`;
   const title = `WICKET! ${params.dismissedBatter} out — ${params.battingTeam} ${params.totalRuns}/${params.wickets} (${params.overs} ov)`;
   const body = `${params.matchTitle}${params.wicketType ? ` • ${params.wicketType}` : ''}`;
   const options: NotificationOptions = {
     body,
     icon: '/icons/icon-192.png',
     tag: `krikbuzz-wicket-${params.ballId}`,
+    data: { url: targetPath },
+  };
+
+  const openFromNotification = (notif: Notification) => {
+    notif.onclick = () => {
+      try {
+        window.focus();
+      } catch {
+        // Ignore focus restrictions
+      }
+      notif.close();
+      if (window.location.pathname !== targetPath) {
+        window.location.assign(targetPath);
+      }
+    };
   };
 
   try {
@@ -107,11 +124,13 @@ export async function showLocalWicketPopup(params: {
         return true;
       }
     }
-    new window.Notification(title, options);
+    const notif = new window.Notification(title, options);
+    openFromNotification(notif);
     return true;
   } catch {
     try {
-      new window.Notification(title, options);
+      const notif = new window.Notification(title, options);
+      openFromNotification(notif);
       return true;
     } catch {
       return false;

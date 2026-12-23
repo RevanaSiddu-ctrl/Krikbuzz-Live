@@ -620,6 +620,7 @@ export function MatchDetailPage() {
 
     void showLocalWicketPopup({
       ballId: wicketBall.id,
+      matchId: pageState.match.id,
       matchTitle: pageState.match.title,
       dismissedBatter: dismissed,
       wicketType: wicketBall.wicketType,
@@ -978,15 +979,21 @@ export function MatchDetailPage() {
           data-testid="wicket-popup-toast"
           className="fixed right-4 top-16 z-50 flex max-w-sm items-start gap-3 rounded-2xl border border-red-500/45 bg-pitch-900/95 p-3.5 shadow-2xl shadow-black/60 backdrop-blur"
         >
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-red-500/20 text-red-400">
-            <BellRing className="h-4 w-4" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-xs font-bold text-white">{wicketToast.headline}</p>
-            <p className="mt-0.5 truncate text-[11px] text-slate-300">
-              {wicketToast.detail}
-            </p>
-          </div>
+          <Link
+            to={`/matches/${encodeURIComponent(match.id)}`}
+            onClick={() => setWicketToast(null)}
+            className="flex min-w-0 flex-1 items-start gap-3"
+          >
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-red-500/20 text-red-400">
+              <BellRing className="h-4 w-4" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-bold text-white">{wicketToast.headline}</p>
+              <p className="mt-0.5 truncate text-[11px] text-slate-300">
+                {wicketToast.detail}
+              </p>
+            </div>
+          </Link>
           <button
             type="button"
             aria-label="Dismiss wicket alert"

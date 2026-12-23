@@ -127,20 +127,28 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl =
-    (event.notification.data && event.notification.data.url) || '/matches';
+  const rawUrl =
+    event.notification.data && typeof event.notification.data.url === 'string'
+      ? event.notification.data.url
+      : '/matches';
+  const safePath = rawUrl.startsWith('/') ? rawUrl : '/matches';
+  const targetUrl = new URL(safePath, self.location.origin).href;
 
   event.waitUntil(
     self.clients
       .matchAll({ type: 'window', includeUncontrolled: true })
-      .then((windowClients) => {
+      .then(async (windowClients) => {
+        for (const client of windowClients) {
+          if (client.url === targetUrl && 'focus' in client) {
+            return client.focus();
+          }
+        }
         for (const client of windowClients) {
           if ('focus' in client) {
-            void client.focus();
-            if ('navigate' in client) {
-              return client.navigate(targetUrl);
+            if ('navigate' in client && client.url !== targetUrl) {
+              await client.navigate(targetUrl).catch(() => undefined);
             }
-            return client;
+            return client.focus();
           }
         }
         return self.clients.openWindow(targetUrl);
