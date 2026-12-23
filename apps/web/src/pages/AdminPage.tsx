@@ -96,24 +96,24 @@ export function AdminPage() {
         <section className="broadcast-card p-6">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/35 bg-amber-500/10 px-3 py-1 text-xs font-semibold text-amber-300">
+              <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800">
                 <ShieldCheck className="h-3.5 w-3.5" />
                 Admin Match Director Console
               </div>
-              <h1 className="mt-2 font-display text-2xl font-bold text-white">
+              <h1 className="mt-2 font-display text-2xl font-bold text-slate-900">
                 Match Administration
               </h1>
-              <p className="mt-1 text-sm text-slate-300">
-                Signed in as <strong className="text-white">{user?.name}</strong> (
-                <code className="text-amber-300">{user?.role}</code>). All mutations are
-                verified server-side via <code className="text-emerald-300">authorizeRole(&apos;admin&apos;)</code>.
+              <p className="mt-1 text-sm text-slate-600">
+                Signed in as <strong className="text-slate-900">{user?.name}</strong> (
+                <code className="text-amber-700">{user?.role}</code>). All mutations are
+                verified server-side via <code className="text-emerald-700">authorizeRole(&apos;admin&apos;)</code>.
               </p>
             </div>
 
             {selectedMatchId && (
               <Link
                 to={`/matches/${encodeURIComponent(selectedMatchId)}`}
-                className="rounded-xl border border-white/15 bg-pitch-850 px-4 py-2.5 text-sm font-medium text-white transition hover:border-emerald-400/50"
+                className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-800 transition hover:bg-slate-50"
               >
                 View Live Match →
               </Link>
@@ -121,14 +121,14 @@ export function AdminPage() {
           </div>
 
           {adminStatus && (
-            <div className="mt-4 rounded-xl border border-emerald-500/25 bg-emerald-500/5 px-4 py-2.5 font-mono text-xs text-emerald-300">
+            <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 font-mono text-xs text-emerald-800">
               RBAC Verified · GET /api/admin/status → scope={adminStatus.scope}
             </div>
           )}
         </section>
 
         <section className="broadcast-card p-6">
-          <h2 className="font-display text-lg font-bold text-white">
+          <h2 className="font-display text-lg font-bold text-slate-900">
             Record Official Delivery (POST /api/matches/:id/balls)
           </h2>
 
@@ -137,14 +137,14 @@ export function AdminPage() {
               role={feedback.kind === 'error' ? 'alert' : 'status'}
               className={`mt-4 flex items-start gap-2.5 rounded-xl border p-3.5 text-sm ${
                 feedback.kind === 'success'
-                  ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-200'
-                  : 'border-red-500/35 bg-red-500/10 text-red-200'
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                  : 'border-red-200 bg-red-50 text-red-700'
               }`}
             >
               {feedback.kind === 'success' ? (
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
               ) : (
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
               )}
               <span>{feedback.message}</span>
             </div>
@@ -152,14 +152,14 @@ export function AdminPage() {
 
           <form onSubmit={handleRecordBall} className="mt-5 grid gap-4 sm:grid-cols-2">
             <div className="sm:col-span-2">
-              <label htmlFor="admin-match" className="block text-xs font-medium text-slate-300">
+              <label htmlFor="admin-match" className="block text-xs font-medium text-slate-700">
                 Match
               </label>
               <select
                 id="admin-match"
                 value={selectedMatchId}
                 onChange={(e) => setSelectedMatchId(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-white/10 bg-pitch-950 px-3.5 py-2.5 text-sm text-white"
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900"
               >
                 {matches.map((m) => (
                   <option key={m.id} value={m.id}>
@@ -170,43 +170,43 @@ export function AdminPage() {
             </div>
 
             <div>
-              <label htmlFor="admin-batter" className="block text-xs font-medium text-slate-300">
+              <label htmlFor="admin-batter" className="block text-xs font-medium text-slate-700">
                 Batter
               </label>
               <input
                 id="admin-batter"
                 value={batter}
                 onChange={(e) => setBatter(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-white/10 bg-pitch-950 px-3.5 py-2.5 text-sm text-white"
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900"
               />
             </div>
 
             <div>
-              <label htmlFor="admin-nonstriker" className="block text-xs font-medium text-slate-300">
+              <label htmlFor="admin-nonstriker" className="block text-xs font-medium text-slate-700">
                 Non-Striker
               </label>
               <input
                 id="admin-nonstriker"
                 value={nonStriker}
                 onChange={(e) => setNonStriker(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-white/10 bg-pitch-950 px-3.5 py-2.5 text-sm text-white"
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900"
               />
             </div>
 
             <div>
-              <label htmlFor="admin-bowler" className="block text-xs font-medium text-slate-300">
+              <label htmlFor="admin-bowler" className="block text-xs font-medium text-slate-700">
                 Bowler
               </label>
               <input
                 id="admin-bowler"
                 value={bowler}
                 onChange={(e) => setBowler(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-white/10 bg-pitch-950 px-3.5 py-2.5 text-sm text-white"
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900"
               />
             </div>
 
             <div>
-              <label htmlFor="admin-runs" className="block text-xs font-medium text-slate-300">
+              <label htmlFor="admin-runs" className="block text-xs font-medium text-slate-700">
                 Runs off Bat
               </label>
               <input
@@ -216,19 +216,19 @@ export function AdminPage() {
                 max={6}
                 value={runsOffBat}
                 onChange={(e) => setRunsOffBat(Number(e.target.value))}
-                className="mt-1 w-full rounded-xl border border-white/10 bg-pitch-950 px-3.5 py-2.5 text-sm text-white"
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900"
               />
             </div>
 
             <div>
-              <label htmlFor="admin-extra-type" className="block text-xs font-medium text-slate-300">
+              <label htmlFor="admin-extra-type" className="block text-xs font-medium text-slate-700">
                 Extra Type
               </label>
               <select
                 id="admin-extra-type"
                 value={extraType}
                 onChange={(e) => setExtraType(e.target.value as ExtraType)}
-                className="mt-1 w-full rounded-xl border border-white/10 bg-pitch-950 px-3.5 py-2.5 text-sm text-white"
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900"
               >
                 {EXTRA_TYPES.map((et) => (
                   <option key={et} value={et}>
@@ -239,7 +239,7 @@ export function AdminPage() {
             </div>
 
             <div>
-              <label htmlFor="admin-extra-runs" className="block text-xs font-medium text-slate-300">
+              <label htmlFor="admin-extra-runs" className="block text-xs font-medium text-slate-700">
                 Extra Runs
               </label>
               <input
@@ -249,7 +249,7 @@ export function AdminPage() {
                 max={6}
                 value={extraRuns}
                 onChange={(e) => setExtraRuns(Number(e.target.value))}
-                className="mt-1 w-full rounded-xl border border-white/10 bg-pitch-950 px-3.5 py-2.5 text-sm text-white"
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900"
               />
             </div>
 
@@ -259,9 +259,9 @@ export function AdminPage() {
                 type="checkbox"
                 checked={isWicket}
                 onChange={(e) => setIsWicket(e.target.checked)}
-                className="h-4 w-4 rounded border-white/20 bg-pitch-950 text-emerald-500"
+                className="h-4 w-4 rounded border-slate-300 text-emerald-600"
               />
-              <label htmlFor="admin-wicket" className="text-sm text-slate-200">
+              <label htmlFor="admin-wicket" className="text-sm text-slate-700">
                 Wicket fell on this delivery
               </label>
             </div>
@@ -270,7 +270,7 @@ export function AdminPage() {
               <button
                 type="submit"
                 disabled={submitting || !selectedMatchId}
-                className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-5 py-2.5 text-sm font-semibold text-pitch-950 transition hover:bg-amber-400 disabled:opacity-60"
+                className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-5 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-amber-600 hover:text-white disabled:opacity-60"
               >
                 {submitting ? (
                   <>

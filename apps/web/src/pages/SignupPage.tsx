@@ -76,14 +76,14 @@ export function SignupPage() {
     <main className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-md items-center px-4 py-10 sm:px-6">
       <div className="broadcast-card w-full p-6 sm:p-8">
         <div className="space-y-2">
-          <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-300">
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-700">
             <UserPlus className="h-3.5 w-3.5" />
             Fan Account Registration
           </div>
-          <h1 className="font-display text-2xl font-bold text-white">
+          <h1 className="font-display text-2xl font-bold text-slate-900">
             Join Krikbuzz Live
           </h1>
-          <p className="text-sm text-slate-400">
+          <p className="text-sm text-slate-500">
             Continue instantly with Google or register with email verification.
           </p>
         </div>
@@ -91,9 +91,9 @@ export function SignupPage() {
         {serverError && (
           <div
             role="alert"
-            className="mt-5 flex items-start gap-2.5 rounded-xl border border-red-500/35 bg-red-500/10 p-3.5 text-sm text-red-200"
+            className="mt-5 flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 p-3.5 text-sm text-red-700"
           >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
             <span>{serverError}</span>
           </div>
         )}
@@ -106,11 +106,11 @@ export function SignupPage() {
         </div>
 
         <div className="my-5 flex items-center gap-3">
-          <div className="h-px flex-1 bg-white/10" />
-          <span className="font-mono text-[11px] uppercase tracking-wider text-slate-500">
+          <div className="h-px flex-1 bg-slate-200" />
+          <span className="font-mono text-[11px] uppercase tracking-wider text-slate-400">
             or sign up with email
           </span>
-          <div className="h-px flex-1 bg-white/10" />
+          <div className="h-px flex-1 bg-slate-200" />
         </div>
 
         <form onSubmit={handleSubmit} noValidate className="space-y-4">
@@ -180,7 +180,7 @@ export function SignupPage() {
           <button
             type="submit"
             disabled={submitting}
-            className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-5 py-3 text-sm font-semibold text-pitch-950 shadow-emeraldGlow transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-60"
+            className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {submitting ? (
               <>
@@ -196,11 +196,11 @@ export function SignupPage() {
           </button>
         </form>
 
-        <p className="mt-6 border-t border-white/10 pt-5 text-center text-sm text-slate-400">
+        <p className="mt-6 border-t border-slate-200 pt-5 text-center text-sm text-slate-500">
           Already have an account?{' '}
           <Link
             to="/login"
-            className="font-semibold text-emerald-400 transition hover:text-emerald-300"
+            className="font-semibold text-emerald-700 transition hover:text-emerald-800"
           >
             Sign in instead
           </Link>

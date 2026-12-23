@@ -149,12 +149,12 @@ export function WicketAlertsControl({
             disabled={busy}
             onClick={() => void handleTurnOff()}
             aria-pressed="true"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-200 transition hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-200 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 transition hover:border-red-200 hover:bg-red-50 hover:text-red-700 disabled:opacity-50"
           >
             {busy ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
-              <BellRing className="h-3.5 w-3.5 text-emerald-400" />
+              <BellRing className="h-3.5 w-3.5 text-emerald-600" />
             )}
             Turn off Notifications
           </button>
@@ -164,12 +164,12 @@ export function WicketAlertsControl({
             disabled={busy || loading}
             onClick={() => void handleTurnOn()}
             aria-pressed="false"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-pitch-950 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-emerald-400/50 hover:text-white disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:border-emerald-300 hover:text-slate-900 disabled:opacity-50"
           >
             {busy ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
-              <Bell className="h-3.5 w-3.5 text-emerald-400" />
+              <Bell className="h-3.5 w-3.5 text-emerald-600" />
             )}
             Turn on Notifications
           </button>
@@ -179,7 +179,7 @@ export function WicketAlertsControl({
           <span
             role={feedback.kind === 'error' ? 'alert' : 'status'}
             className={`text-[11px] ${
-              feedback.kind === 'error' ? 'text-red-300' : 'text-emerald-300'
+              feedback.kind === 'error' ? 'text-red-600' : 'text-emerald-700'
             }`}
           >
             {feedback.message}
@@ -196,18 +196,18 @@ export function WicketAlertsControl({
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="font-display text-lg font-bold text-white">
+          <h2 className="font-display text-lg font-bold text-slate-900">
             Wicket Pop-up Notifications
           </h2>
-          <p className="mt-1 text-xs text-slate-400">
+          <p className="mt-1 text-xs text-slate-500">
             Get instant pop-up alerts whenever a wicket falls (batsman out, score, overs, and match).
           </p>
         </div>
         <span
           className={`rounded-md px-2.5 py-1 font-mono text-[11px] font-semibold uppercase ${
             isNotificationsOn
-              ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30'
-              : 'bg-slate-800 text-slate-300'
+              ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
+              : 'bg-slate-100 text-slate-600'
           }`}
         >
           {isNotificationsOn ? 'ON' : 'OFF'}
@@ -215,7 +215,7 @@ export function WicketAlertsControl({
       </div>
 
       {modeNote && isNotificationsOn && (
-        <p className="mt-3 text-xs text-slate-400">{modeNote}</p>
+        <p className="mt-3 text-xs text-slate-500">{modeNote}</p>
       )}
 
       {feedback && (
@@ -223,8 +223,8 @@ export function WicketAlertsControl({
           role={feedback.kind === 'error' ? 'alert' : 'status'}
           className={`mt-4 flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs ${
             feedback.kind === 'error'
-              ? 'border-red-500/30 bg-red-500/10 text-red-200'
-              : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
+              ? 'border-red-200 bg-red-50 text-red-700'
+              : 'border-emerald-200 bg-emerald-50 text-emerald-800'
           }`}
         >
           {feedback.kind === 'success' && <CheckCircle2 className="h-4 w-4 shrink-0" />}
@@ -239,12 +239,12 @@ export function WicketAlertsControl({
             disabled={busy}
             onClick={() => void handleTurnOff()}
             aria-pressed="true"
-            className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/15 px-4 py-2 text-xs font-semibold text-emerald-200 transition hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-200 disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs font-semibold text-emerald-800 transition hover:border-red-200 hover:bg-red-50 hover:text-red-700 disabled:opacity-50"
           >
             {busy ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
-              <BellRing className="h-4 w-4 text-emerald-400" />
+              <BellRing className="h-4 w-4 text-emerald-600" />
             )}
             Turn off Notifications
           </button>
@@ -254,7 +254,7 @@ export function WicketAlertsControl({
             disabled={busy || loading || !notificationsSupported}
             onClick={() => void handleTurnOn()}
             aria-pressed="false"
-            className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-pitch-950 transition hover:bg-emerald-400 disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50"
           >
             {busy ? (
               <Loader2 className="h-4 w-4 animate-spin" />

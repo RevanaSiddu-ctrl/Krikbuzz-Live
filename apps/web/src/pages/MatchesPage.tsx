@@ -256,14 +256,14 @@ export function MatchesPage() {
 
   return (
     <main className="mx-auto max-w-6xl px-4 py-5 sm:px-6 sm:py-7">
-      {/* Minimal Match Dashboard Header */}
-      <section className="flex flex-col gap-4 border-b border-zinc-800/80 pb-5 md:flex-row md:items-center md:justify-between">
+      {/* Simple Match Dashboard Header */}
+      <section className="flex flex-col gap-4 border-b border-slate-200 pb-5 md:flex-row md:items-center md:justify-between">
         <div className="space-y-1">
           <div
             className={`inline-flex items-center gap-2 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
               isBrowserOffline || isOfflineSnapshot
-                ? 'border-amber-500/35 bg-amber-500/10 text-amber-300'
-                : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                ? 'border-amber-200 bg-amber-50 text-amber-800'
+                : 'border-emerald-200 bg-emerald-50 text-emerald-700'
             }`}
           >
             {isBrowserOffline || isOfflineSnapshot ? (
@@ -281,11 +281,11 @@ export function MatchesPage() {
             )}
           </div>
 
-          <h1 className="font-display text-2xl font-bold tracking-tight text-white">
+          <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900">
             Live Cricket Match Centre
           </h1>
-          <p className="text-xs text-zinc-400 sm:text-sm">
-            Open any match for live scores, over-by-over feed, predictions, and chat.
+          <p className="text-xs text-slate-500 sm:text-sm">
+            Open any match for live scores, predictions, fan chat, and Q&amp;A.
           </p>
         </div>
 
@@ -294,10 +294,10 @@ export function MatchesPage() {
             type="button"
             onClick={() => void fetchMatches(state.status === 'ready')}
             disabled={state.status === 'loading' || refreshing}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-pitch-900 px-3 py-2 text-xs font-medium text-zinc-200 transition hover:border-zinc-700 hover:text-white disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition hover:border-slate-300 hover:text-slate-900 disabled:opacity-60"
           >
             <RefreshCw
-              className={`h-3.5 w-3.5 text-emerald-400 ${
+              className={`h-3.5 w-3.5 text-emerald-600 ${
                 state.status === 'loading' || refreshing ? 'animate-spin' : ''
               }`}
             />
@@ -307,9 +307,9 @@ export function MatchesPage() {
           {user?.role === 'admin' && (
             <Link
               to="/admin"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/20"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800 transition hover:bg-amber-100"
             >
-              <ShieldCheck className="h-3.5 w-3.5 text-amber-400" />
+              <ShieldCheck className="h-3.5 w-3.5 text-amber-600" />
               Admin Console
             </Link>
           )}
@@ -317,9 +317,9 @@ export function MatchesPage() {
           {user && (
             <Link
               to="/account"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-pitch-900 px-3 py-2 text-xs font-medium text-zinc-200 transition hover:border-zinc-700 hover:text-white"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition hover:border-slate-300 hover:text-slate-900"
             >
-              <UserCheck className="h-3.5 w-3.5 text-emerald-400" />
+              <UserCheck className="h-3.5 w-3.5 text-emerald-600" />
               Account
             </Link>
           )}
@@ -330,38 +330,38 @@ export function MatchesPage() {
       {(isBrowserOffline || isOfflineSnapshot) && (
         <div
           role="status"
-          className="mt-5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs text-amber-200"
+          className="mt-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800"
         >
           <span className="flex items-center gap-2 font-medium">
             <WifiOff className="h-4 w-4 shrink-0" />
             OFFLINE — Viewing cached match list. Live updates resume automatically once back online.
           </span>
           {lastSyncedAt && (
-            <span className="font-mono text-[11px] text-amber-300">
+            <span className="font-mono text-[11px] text-amber-700">
               Last synced: {new Date(lastSyncedAt).toLocaleString()}
             </span>
           )}
         </div>
       )}
 
-      <section className="mt-7" aria-label="Available matches">
+      <section className="mt-6" aria-label="Available matches">
         {state.status === 'loading' && (
           <div className="space-y-4" role="status" aria-label="Loading matches">
-            <p className="text-sm font-medium text-slate-400">
+            <p className="text-sm font-medium text-slate-500">
               Fetching live matches from backend...
             </p>
             <div className="grid gap-5 md:grid-cols-2">
               {[0, 1].map((idx) => (
                 <div
                   key={idx}
-                  className="h-56 animate-pulse rounded-2xl border border-white/10 bg-pitch-900/70 p-5"
+                  className="h-56 animate-pulse rounded-xl border border-slate-200 bg-white p-5"
                 >
-                  <div className="h-4 w-1/3 rounded bg-white/10" />
+                  <div className="h-4 w-1/3 rounded bg-slate-200" />
                   <div className="mt-6 space-y-4">
-                    <div className="h-8 rounded bg-white/10" />
-                    <div className="h-8 rounded bg-white/10" />
+                    <div className="h-8 rounded bg-slate-100" />
+                    <div className="h-8 rounded bg-slate-100" />
                   </div>
-                  <div className="mt-6 h-8 rounded bg-white/5" />
+                  <div className="mt-6 h-8 rounded bg-slate-100" />
                 </div>
               ))}
             </div>
@@ -373,17 +373,17 @@ export function MatchesPage() {
             role="alert"
             className="broadcast-card flex flex-col items-center justify-center px-6 py-12 text-center"
           >
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-red-500/15 text-red-400 ring-1 ring-red-500/30">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-red-50 text-red-600 ring-1 ring-red-200">
               <AlertTriangle className="h-6 w-6" />
             </div>
-            <h2 className="mt-4 font-display text-xl font-bold text-white">
+            <h2 className="mt-4 font-display text-xl font-bold text-slate-900">
               Unable to load matches
             </h2>
-            <p className="mt-2 max-w-md text-sm text-red-200">{state.message}</p>
+            <p className="mt-2 max-w-md text-sm text-red-600">{state.message}</p>
             <button
               type="button"
               onClick={() => void fetchMatches(false)}
-              className="mt-6 inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-5 py-2.5 text-sm font-semibold text-pitch-950 shadow-emeraldGlow transition hover:bg-emerald-400"
+              className="mt-6 inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700"
             >
               <RefreshCw className="h-4 w-4" />
               Retry
@@ -393,13 +393,13 @@ export function MatchesPage() {
 
         {state.status === 'ready' && state.matches.length === 0 && (
           <div className="broadcast-card flex flex-col items-center justify-center px-6 py-14 text-center">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/5 text-slate-400 ring-1 ring-white/10">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-500">
               <Tv className="h-6 w-6" />
             </div>
-            <h2 className="mt-4 font-display text-xl font-bold text-white">
+            <h2 className="mt-4 font-display text-xl font-bold text-slate-900">
               {activeSearch ? 'No matching fixtures' : 'No matches available right now'}
             </h2>
-            <p className="mt-2 max-w-md text-sm text-slate-400">
+            <p className="mt-2 max-w-md text-sm text-slate-500">
               {activeSearch
                 ? `No matches matched "${activeSearch}". Clear the filter to return to all matches.`
                 : 'There are currently no active or scheduled matches returned by the API.'}
@@ -415,9 +415,9 @@ export function MatchesPage() {
                   void fetchMatches(false);
                 }
               }}
-              className="mt-6 inline-flex items-center gap-2 rounded-xl border border-white/15 bg-pitch-850 px-5 py-2.5 text-sm font-medium text-white transition hover:border-emerald-400/50"
+              className="mt-6 inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-sm font-medium text-slate-700 transition hover:border-slate-300"
             >
-              <RefreshCw className="h-4 w-4 text-emerald-400" />
+              <RefreshCw className="h-4 w-4 text-emerald-600" />
               {activeSearch ? 'Clear filter' : 'Check again'}
             </button>
           </div>
@@ -428,10 +428,10 @@ export function MatchesPage() {
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="font-display text-lg font-bold text-white sm:text-xl">
+                  <h2 className="font-display text-lg font-bold text-slate-900 sm:text-xl">
                     Live &amp; Active Matches ({activeMatches.length})
                   </h2>
-                  <p className="font-mono text-xs text-slate-400">
+                  <p className="font-mono text-xs text-slate-500">
                     Click any match card to open the live match centre
                     {totalCount > matches.length
                       ? ` · Showing ${matches.length} of ${totalCount} matches`
@@ -459,12 +459,12 @@ export function MatchesPage() {
                           onChange={(e) => setSearchInput(e.target.value)}
                           placeholder="Filter team or venue..."
                           aria-label="Filter matches"
-                          className="w-44 rounded-lg border border-slate-700/80 bg-pitch-900 py-1.5 pl-8 pr-2.5 text-xs text-white placeholder-slate-500 focus:border-emerald-400 focus:outline-none sm:w-52"
+                          className="w-44 rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-2.5 text-xs text-slate-900 placeholder-slate-400 focus:border-emerald-600 focus:outline-none sm:w-52"
                         />
                       </div>
                       <button
                         type="submit"
-                        className="rounded-lg border border-slate-700/80 bg-pitch-850 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:border-slate-600"
+                        className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
                       >
                         Find
                       </button>
@@ -476,16 +476,16 @@ export function MatchesPage() {
                       type="button"
                       aria-expanded={showPreviousMatches}
                       onClick={() => setShowPreviousMatches((prev) => !prev)}
-                      className="inline-flex items-center gap-2 rounded-lg border border-slate-700/80 bg-pitch-900 px-3.5 py-2 text-xs font-semibold text-slate-200 transition hover:border-slate-600 hover:bg-pitch-850"
+                      className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
                     >
-                      <History className="h-3.5 w-3.5 text-slate-400" />
+                      <History className="h-3.5 w-3.5 text-slate-500" />
                       {showPreviousMatches
                         ? `Hide previous matches (${completedMatches.length})`
                         : `Show previous matches (${completedMatches.length})`}
                       {showPreviousMatches ? (
-                        <ChevronUp className="h-3.5 w-3.5 text-slate-400" />
+                        <ChevronUp className="h-3.5 w-3.5 text-slate-500" />
                       ) : (
-                        <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+                        <ChevronDown className="h-3.5 w-3.5 text-slate-500" />
                       )}
                     </button>
                   )}
@@ -506,7 +506,7 @@ export function MatchesPage() {
                         onClick={() =>
                           setVisibleActiveCount((prev) => prev + ACTIVE_PAGE_SIZE)
                         }
-                        className="rounded-lg border border-slate-700/80 bg-pitch-900 px-4 py-2 text-xs font-semibold text-slate-200 transition hover:border-slate-600 hover:bg-pitch-850"
+                        className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
                       >
                         Show more live matches (
                         {activeMatches.length - visibleActiveMatches.length} more)
@@ -515,15 +515,15 @@ export function MatchesPage() {
                   )}
                 </>
               ) : (
-                <div className="broadcast-card px-5 py-8 text-center text-sm text-slate-400">
+                <div className="broadcast-card px-5 py-8 text-center text-sm text-slate-500">
                   No live matches running right now. Use &ldquo;Show previous matches&rdquo; to view completed results.
                 </div>
               )}
             </div>
 
             {showPreviousMatches && completedMatches.length > 0 && (
-              <div className="space-y-4 border-t border-slate-800/80 pt-6">
-                <h3 className="font-display text-base font-semibold text-slate-200">
+              <div className="space-y-4 border-t border-slate-200 pt-6">
+                <h3 className="font-display text-base font-semibold text-slate-800">
                   Previous Matches ({completedMatches.length})
                 </h3>
                 <div className="grid gap-5 md:grid-cols-2">
@@ -538,7 +538,7 @@ export function MatchesPage() {
                       onClick={() =>
                         setVisiblePreviousCount((prev) => prev + PREVIOUS_PAGE_SIZE)
                       }
-                      className="rounded-lg border border-slate-700/80 bg-pitch-900 px-4 py-2 text-xs font-semibold text-slate-200 transition hover:border-slate-600 hover:bg-pitch-850"
+                      className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
                     >
                       Show more previous matches (
                       {completedMatches.length - visibleCompletedMatches.length} more)
@@ -549,16 +549,16 @@ export function MatchesPage() {
             )}
 
             {hasMoreFromServer && (
-              <div className="flex justify-center border-t border-slate-800/80 pt-4">
+              <div className="flex justify-center border-t border-slate-200 pt-4">
                 <button
                   type="button"
                   disabled={loadingMore}
                   onClick={() => void loadMoreMatches()}
-                  className="inline-flex items-center gap-2 rounded-lg border border-slate-700/80 bg-pitch-900 px-4 py-2 text-xs font-semibold text-slate-200 transition hover:border-slate-600 hover:bg-pitch-850 disabled:opacity-60"
+                  className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 disabled:opacity-60"
                 >
                   {loadingMore ? (
                     <>
-                      <RefreshCw className="h-3.5 w-3.5 animate-spin text-emerald-400" />
+                      <RefreshCw className="h-3.5 w-3.5 animate-spin text-emerald-600" />
                       Loading older matches...
                     </>
                   ) : (

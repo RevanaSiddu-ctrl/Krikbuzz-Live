@@ -63,14 +63,14 @@ export function ResetPasswordPage() {
     <main className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-md items-center px-4 py-10 sm:px-6">
       <div className="broadcast-card w-full p-6 sm:p-8">
         <div className="space-y-2">
-          <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-300">
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-amber-800">
             <KeyRound className="h-3.5 w-3.5" />
             Set New Password
           </div>
-          <h1 className="font-display text-2xl font-bold text-white">
+          <h1 className="font-display text-2xl font-bold text-slate-900">
             Reset your password
           </h1>
-          <p className="text-sm text-slate-400">
+          <p className="text-sm text-slate-500">
             Choose a strong password of at least 8 characters.
           </p>
         </div>
@@ -78,9 +78,9 @@ export function ResetPasswordPage() {
         {!token && (
           <div
             role="alert"
-            className="mt-5 flex items-start gap-2.5 rounded-xl border border-red-500/35 bg-red-500/10 p-3.5 text-sm text-red-200"
+            className="mt-5 flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 p-3.5 text-sm text-red-700"
           >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
             <span>Reset token is missing. Please request a new password reset link.</span>
           </div>
         )}
@@ -88,9 +88,9 @@ export function ResetPasswordPage() {
         {serverError && (
           <div
             role="alert"
-            className="mt-5 flex items-start gap-2.5 rounded-xl border border-red-500/35 bg-red-500/10 p-3.5 text-sm text-red-200"
+            className="mt-5 flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 p-3.5 text-sm text-red-700"
           >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
             <span>{serverError}</span>
           </div>
         )}
@@ -99,14 +99,14 @@ export function ResetPasswordPage() {
           <div className="mt-6 space-y-4">
             <div
               role="status"
-              className="flex items-start gap-2.5 rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-4 text-sm text-emerald-200"
+              className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800"
             >
-              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
               <span>{successMessage}</span>
             </div>
             <Link
               to="/login"
-              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-5 py-3 text-sm font-semibold text-pitch-950 shadow-emeraldGlow transition hover:bg-emerald-400"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-emerald-700"
             >
               Sign in with new password
               <ArrowRight className="h-4 w-4" />
@@ -149,7 +149,7 @@ export function ResetPasswordPage() {
             <button
               type="submit"
               disabled={submitting || !token}
-              className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-5 py-3 text-sm font-semibold text-pitch-950 shadow-emeraldGlow transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-60"
+              className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {submitting ? (
                 <>
@@ -166,11 +166,11 @@ export function ResetPasswordPage() {
           </form>
         )}
 
-        <p className="mt-6 border-t border-white/10 pt-5 text-center text-sm text-slate-400">
+        <p className="mt-6 border-t border-slate-200 pt-5 text-center text-sm text-slate-500">
           Need a new reset link?{' '}
           <Link
             to="/forgot-password"
-            className="font-semibold text-emerald-400 transition hover:text-emerald-300"
+            className="font-semibold text-emerald-700 transition hover:text-emerald-800"
           >
             Request reset
           </Link>

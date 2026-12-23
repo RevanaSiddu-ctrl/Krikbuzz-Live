@@ -18,14 +18,14 @@ export function GoogleAuthButton({
 
   if (!googleClientId) {
     return (
-      <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 px-4 py-3 text-xs text-amber-200">
+      <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">
         <div className="flex items-start gap-2">
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
           <span>
             <strong>Continue with Google</strong> requires{' '}
-            <code className="text-amber-300">GOOGLE_CLIENT_ID</code> and{' '}
-            <code className="text-amber-300">VITE_GOOGLE_CLIENT_ID</code> in{' '}
-            <code className="text-amber-300">.env</code>.
+            <code className="font-mono text-amber-900">GOOGLE_CLIENT_ID</code> and{' '}
+            <code className="font-mono text-amber-900">VITE_GOOGLE_CLIENT_ID</code> in{' '}
+            <code className="font-mono text-amber-900">.env</code>.
           </span>
         </div>
       </div>
@@ -36,7 +36,7 @@ export function GoogleAuthButton({
     <GoogleOAuthProvider clientId={googleClientId}>
       <div className="relative flex flex-col items-center">
         {authenticating && (
-          <div className="mb-2 flex items-center gap-2 text-xs text-emerald-300">
+          <div className="mb-2 flex items-center gap-2 text-xs text-emerald-700">
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
             Verifying Google account...
           </div>
@@ -71,7 +71,7 @@ export function GoogleAuthButton({
                 'Google sign-in was cancelled or could not be completed.',
               );
             }}
-            theme="filled_black"
+            theme="outline"
             shape="pill"
             size="large"
             text="continue_with"

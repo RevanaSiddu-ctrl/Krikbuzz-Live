@@ -62,18 +62,18 @@ export function VerifyPendingPage() {
   return (
     <main className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-md items-center px-4 py-10 sm:px-6">
       <div className="broadcast-card w-full p-6 sm:p-8">
-        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-400 ring-1 ring-emerald-500/30">
+        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600 ring-1 ring-emerald-200">
           <MailCheck className="h-6 w-6" />
         </div>
 
-        <h1 className="mt-4 font-display text-2xl font-bold text-white">
+        <h1 className="mt-4 font-display text-2xl font-bold text-slate-900">
           Verify your email address
         </h1>
-        <p className="mt-2 text-sm leading-relaxed text-slate-300">
+        <p className="mt-2 text-sm leading-relaxed text-slate-600">
           We sent a single-use verification link{' '}
           {pendingVerificationEmail ? (
             <>
-              to <strong className="text-white">{pendingVerificationEmail}</strong>
+              to <strong className="text-slate-900">{pendingVerificationEmail}</strong>
             </>
           ) : (
             'to your email address'
@@ -81,7 +81,7 @@ export function VerifyPendingPage() {
           . Click the link in your inbox to unlock full Krikbuzz Live access.
         </p>
 
-        <div className="mt-4 rounded-xl border border-white/10 bg-pitch-950 p-3.5 text-xs text-slate-400">
+        <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-600">
           Unverified accounts hold a restricted pre-verification token only and cannot access
           protected match features until verified.
         </div>
@@ -91,14 +91,14 @@ export function VerifyPendingPage() {
             role="status"
             className={`mt-5 flex items-start gap-2.5 rounded-xl border p-3.5 text-sm ${
               feedback.kind === 'success'
-                ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-200'
-                : 'border-red-500/35 bg-red-500/10 text-red-200'
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                : 'border-red-200 bg-red-50 text-red-700'
             }`}
           >
             {feedback.kind === 'success' ? (
-              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
             ) : (
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
             )}
             <span>{feedback.message}</span>
           </div>
@@ -123,7 +123,7 @@ export function VerifyPendingPage() {
           <button
             type="submit"
             disabled={sending || cooldown > 0}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/15 px-5 py-3 text-sm font-semibold text-emerald-200 transition hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-5 py-3 text-sm font-semibold text-emerald-800 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {sending ? (
               <>
@@ -144,11 +144,11 @@ export function VerifyPendingPage() {
           </button>
         </form>
 
-        <div className="mt-6 flex items-center justify-between border-t border-white/10 pt-5 text-xs text-slate-400">
-          <Link to="/login" className="font-semibold text-emerald-400 hover:text-emerald-300">
+        <div className="mt-6 flex items-center justify-between border-t border-slate-200 pt-5 text-xs text-slate-500">
+          <Link to="/login" className="font-semibold text-emerald-700 hover:text-emerald-800">
             Back to Sign in
           </Link>
-          <Link to="/signup" className="hover:text-slate-200">
+          <Link to="/signup" className="hover:text-slate-800">
             Use a different email
           </Link>
         </div>

@@ -26,9 +26,9 @@ function RouteLoadingFallback() {
     <main className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-6xl items-center justify-center px-4">
       <div
         role="status"
-        className="flex items-center gap-3 rounded-2xl border border-white/10 bg-pitch-900 px-5 py-3.5 text-sm text-slate-300"
+        className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-5 py-3.5 text-sm text-slate-600 shadow-sm"
       >
-        <RefreshCw className="h-4 w-4 animate-spin text-emerald-400" />
+        <RefreshCw className="h-4 w-4 animate-spin text-emerald-600" />
         Loading view...
       </div>
     </main>
@@ -37,7 +37,7 @@ function RouteLoadingFallback() {
 
 export function AppRoutes() {
   return (
-    <div className="min-h-screen overflow-x-hidden bg-pitch-950 text-slate-100">
+    <div className="min-h-screen overflow-x-hidden bg-slate-50 text-slate-900">
       <Navbar />
       <ErrorBoundary>
         <Suspense fallback={<RouteLoadingFallback />}>

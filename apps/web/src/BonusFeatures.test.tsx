@@ -817,7 +817,14 @@ describe('M7 Push Notifications, M8 PWA Offline Scorecard & M9 Voice Ask the Mat
       });
     }) as typeof fetch;
 
+    const user = userEvent.setup();
     renderAt('/matches/demo');
+
+    const toggleFeedBtn = await screen.findByRole('button', {
+      name: /Show Ball-by-Ball Feed/i,
+    });
+    expect(screen.queryByTestId('ball-feed-list')).not.toBeInTheDocument();
+    await user.click(toggleFeedBtn);
 
     const feed = await screen.findByTestId('ball-feed-list');
     expect(feed).toHaveTextContent('Over 2');

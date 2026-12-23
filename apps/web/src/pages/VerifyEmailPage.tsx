@@ -65,13 +65,13 @@ export function VerifyEmailPage() {
       <div className="broadcast-card w-full p-6 text-center sm:p-8">
         {state.status === 'verifying' && (
           <div className="space-y-4 py-4">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-400">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600">
               <Loader2 className="h-6 w-6 animate-spin" />
             </div>
-            <h1 className="font-display text-2xl font-bold text-white">
+            <h1 className="font-display text-2xl font-bold text-slate-900">
               Verifying your email...
             </h1>
-            <p className="text-sm text-slate-400">
+            <p className="text-sm text-slate-500">
               Validating your single-use verification link with Krikbuzz Live.
             </p>
           </div>
@@ -79,27 +79,27 @@ export function VerifyEmailPage() {
 
         {state.status === 'success' && (
           <div className="space-y-4">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-400 ring-1 ring-emerald-500/30">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600 ring-1 ring-emerald-200">
               <CheckCircle2 className="h-7 w-7" />
             </div>
-            <h1 className="font-display text-2xl font-bold text-white">
+            <h1 className="font-display text-2xl font-bold text-slate-900">
               Email verified!
             </h1>
-            <p className="text-sm leading-relaxed text-slate-300">
+            <p className="text-sm leading-relaxed text-slate-600">
               {state.message} Verified for{' '}
-              <strong className="text-white">{state.email}</strong>.
+              <strong className="text-slate-900">{state.email}</strong>.
             </p>
             <div className="flex flex-col gap-2.5 pt-3">
               <Link
                 to="/matches"
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-5 py-3 text-sm font-semibold text-pitch-950 shadow-emeraldGlow transition hover:bg-emerald-400"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-emerald-700"
               >
                 Continue to Match Centre
                 <ArrowRight className="h-4 w-4" />
               </Link>
               <Link
                 to="/login"
-                className="inline-flex w-full items-center justify-center rounded-xl border border-white/10 px-5 py-2.5 text-sm font-medium text-slate-300 transition hover:text-white"
+                className="inline-flex w-full items-center justify-center rounded-xl border border-slate-200 px-5 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
               >
                 Go to Sign in
               </Link>
@@ -109,24 +109,24 @@ export function VerifyEmailPage() {
 
         {state.status === 'error' && (
           <div className="space-y-4">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-red-500/15 text-red-400 ring-1 ring-red-500/30">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-red-50 text-red-600 ring-1 ring-red-200">
               <AlertCircle className="h-7 w-7" />
             </div>
-            <h1 className="font-display text-2xl font-bold text-white">
+            <h1 className="font-display text-2xl font-bold text-slate-900">
               Verification link invalid
             </h1>
-            <p className="text-sm leading-relaxed text-red-200">{state.message}</p>
+            <p className="text-sm leading-relaxed text-red-600">{state.message}</p>
             <div className="flex flex-col gap-2.5 pt-3">
               <Link
                 to="/verify-pending"
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-5 py-3 text-sm font-semibold text-pitch-950 transition hover:bg-emerald-400"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-emerald-700"
               >
                 Request a new verification link
                 <ArrowRight className="h-4 w-4" />
               </Link>
               <Link
                 to="/login"
-                className="inline-flex w-full items-center justify-center rounded-xl border border-white/10 px-5 py-2.5 text-sm font-medium text-slate-300 transition hover:text-white"
+                className="inline-flex w-full items-center justify-center rounded-xl border border-slate-200 px-5 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
               >
                 Back to Sign in
               </Link>
