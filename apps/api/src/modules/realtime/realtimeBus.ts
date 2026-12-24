@@ -161,6 +161,7 @@ export async function initializeRealtimeBus(
       connectTimeout: connectTimeoutMs,
       maxRetriesPerRequest: 1,
       enableReadyCheck: true,
+      ...(redisUrl.toLowerCase().startsWith('rediss://') ? { tls: {} } : {}),
       retryStrategy: (times: number) =>
         times <= 3 ? Math.min(times * 200, 1000) : null,
     };

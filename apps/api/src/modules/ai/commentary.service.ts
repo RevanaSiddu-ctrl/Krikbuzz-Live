@@ -136,19 +136,25 @@ interface MatchCommentaryWorker {
 }
 
 const MAX_QUEUED_PER_MATCH = 2;
+const RATE_LIMIT_COOLDOWN_MS = 60_000;
 const matchCommentaryWorkers = new Map<string, MatchCommentaryWorker>();
+let commentaryRateLimitedUntil = 0;
 
 export function setCommentaryGeneratorForTesting(
   generator: BallCommentaryGenerator | null,
 ): void {
   customCommentaryGenerator = generator;
+  commentaryRateLimitedUntil = 0;
 }
 
 async function generateCommentaryLine(
   ball: BallEventDto,
   useFallbackOnly = false,
 ): Promise<string> {
-  if (useFallbackOnly) {
+  if (
+    useFallbackOnly ||
+    (customCommentaryGenerator === null && Date.now() < commentaryRateLimitedUntil)
+  ) {
     return buildDeterministicCommentary(ball);
   }
 
@@ -160,9 +166,13 @@ async function generateCommentaryLine(
     }
     return line;
   } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (customCommentaryGenerator === null && /\b429\b|rate.?limit|resource_exhausted/i.test(msg)) {
+      commentaryRateLimitedUntil = Date.now() + RATE_LIMIT_COOLDOWN_MS;
+    }
     console.warn(
       '[krikbuzz-ai] Commentary generation fallback triggered:',
-      err instanceof Error ? err.message : err,
+      msg,
     );
     return buildDeterministicCommentary(ball);
   }
