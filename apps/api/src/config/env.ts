@@ -54,7 +54,7 @@ const envSchema = z.object({
     .default('false')
     .transform((v) => v === 'true'),
   GEMINI_API_KEY: optionalNonEmpty,
-  GEMINI_MODEL: z.string().trim().min(1).default('gemini-2.5-flash'),
+  GEMINI_MODEL: z.string().trim().min(1).default('gemini-3.5-flash-lite'),
   AI_TIMEOUT_MS: z.coerce.number().int().min(500).max(30000).default(5000),
   MODERATION_REQUIRE_AI: z
     .enum(['true', 'false'])
@@ -73,7 +73,7 @@ const envSchema = z.object({
     .number()
     .int()
     .positive()
-    .default(3000),
+    .default(10000),
   ENABLE_DEMO_SIMULATOR: z
     .enum(['auto', 'true', 'false'])
     .default('auto'),

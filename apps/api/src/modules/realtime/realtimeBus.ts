@@ -159,6 +159,7 @@ export async function initializeRealtimeBus(
     const clientOptions = {
       lazyConnect: true,
       connectTimeout: connectTimeoutMs,
+      family: 0,
       maxRetriesPerRequest: 1,
       enableReadyCheck: true,
       ...(redisUrl.toLowerCase().startsWith('rediss://') ? { tls: {} } : {}),

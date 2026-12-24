@@ -15,7 +15,7 @@ services:
       - key: AI_PROVIDER
         value: gemini
       - key: GEMINI_MODEL
-        value: gemini-2.5-flash
+        value: gemini-3.5-flash-lite
       - key: MODERATION_REQUIRE_AI
         value: "false"
       - key: REDIS_CHANNEL_PREFIX
