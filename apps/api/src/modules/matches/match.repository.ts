@@ -391,6 +391,11 @@ export async function recordDeliveryTransaction(
 
   return withMatchWriteLock(matchId, () =>
     prisma.$transaction(async (tx) => {
+    const dbUrl = (process.env.DATABASE_URL ?? '').trim().toLowerCase();
+    if (dbUrl.startsWith('postgres://') || dbUrl.startsWith('postgresql://')) {
+      // Serialize concurrent seq assignment across multiple backend instances
+      await tx.$executeRaw`SELECT id FROM "matches" WHERE id = ${matchId} FOR UPDATE`;
+    }
     let match = await tx.match.findUnique({
       where: { id: matchId },
     });

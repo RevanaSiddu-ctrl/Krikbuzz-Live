@@ -233,6 +233,9 @@ export async function simulateMatchDelivery(
   return outcome;
 }
 
+import { config } from '../../config/env.js';
+import { tryAcquireDemoSimulatorLease } from './realtimeBus.js';
+
 export async function generateNextDemoBall(): Promise<void> {
   await simulateMatchDelivery(DEMO_MATCH_ID);
 }
@@ -241,7 +244,35 @@ export interface DemoSimulatorHandle {
   stop: () => void;
 }
 
-export function startDemoSimulator(intervalMs = 2500): DemoSimulatorHandle {
+export interface StartDemoSimulatorOptions {
+  intervalMs?: number;
+  enabledMode?: 'auto' | 'true' | 'false';
+  useLeaderLease?: boolean;
+  leaseTtlMs?: number;
+  leaseCheck?: (ttlMs: number) => Promise<boolean>;
+}
+
+export function startDemoSimulator(
+  intervalOrOptions: number | StartDemoSimulatorOptions = 2500,
+): DemoSimulatorHandle {
+  const options: StartDemoSimulatorOptions =
+    typeof intervalOrOptions === 'number'
+      ? { intervalMs: intervalOrOptions }
+      : intervalOrOptions;
+
+  const intervalMs = options.intervalMs ?? 2500;
+  const enabledMode = options.enabledMode ?? config.ENABLE_DEMO_SIMULATOR;
+  const useLeaderLease = options.useLeaderLease ?? false;
+  const leaseTtlMs = options.leaseTtlMs ?? Math.max(10_000, intervalMs * 4);
+  const leaseCheck = options.leaseCheck ?? tryAcquireDemoSimulatorLease;
+
+  if (enabledMode === 'false') {
+    console.info(
+      '[krikbuzz-simulator] Demo simulator disabled via ENABLE_DEMO_SIMULATOR=false.',
+    );
+    return { stop: () => undefined };
+  }
+
   let running = false;
   let stopped = false;
 
@@ -249,6 +280,12 @@ export function startDemoSimulator(intervalMs = 2500): DemoSimulatorHandle {
     if (stopped || running) return;
     running = true;
     try {
+      if (useLeaderLease) {
+        const isLeader = await leaseCheck(leaseTtlMs);
+        if (!isLeader) {
+          return;
+        }
+      }
       await generateNextDemoBall();
     } catch (err) {
       console.error(

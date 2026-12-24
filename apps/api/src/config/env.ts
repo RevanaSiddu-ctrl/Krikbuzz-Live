@@ -67,6 +67,17 @@ const envSchema = z.object({
     .trim()
     .min(1)
     .default('mailto:alerts@krikbuzz.local'),
+  REDIS_URL: optionalNonEmpty,
+  REDIS_CHANNEL_PREFIX: z.string().trim().min(1).default('krikbuzz'),
+  REDIS_CONNECT_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(3000),
+  ENABLE_DEMO_SIMULATOR: z
+    .enum(['auto', 'true', 'false'])
+    .default('auto'),
+  INSTANCE_ID: optionalNonEmpty,
 });
 
 export type AppConfig = z.infer<typeof envSchema>;

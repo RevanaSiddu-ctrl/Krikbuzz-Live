@@ -4,7 +4,7 @@ A production-quality, real-time cricket match centre built iteratively across st
 
 ## Current Status
 - **Mandatory Milestones M1–M7:** Implemented, tested, and verified (M1–M6 Backend + M7 Mobile-First Frontend Match Centre & Product Polish).
-- **Optional Bonus Features (G1–G4):** Not started; awaiting explicit user approval.
+- **Horizontal Scaling (G1):** Implemented with Redis Pub/Sub (`ioredis`) + PostgreSQL (`schema.postgresql.prisma`) and graceful single-instance fallback when Redis is unset/unavailable.
 - See [PROJECT_PROGRESS.md](./PROJECT_PROGRESS.md) for detailed milestone status and commit history, and [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) for architecture and scaling boundaries.
 
 ---
@@ -105,6 +105,52 @@ pnpm dev
 - **Voice Ask the Match (M9):**
   - Uses browser `SpeechRecognition` / `webkitSpeechRecognition` (`en-IN`) for speech-to-text and `window.speechSynthesis` for read-aloud TTS with immediate **Stop Speaking** controls.
   - **Browser compatibility:** Native `SpeechRecognition` works in Chromium-based browsers (Chrome, Edge) over HTTPS/`localhost`; browsers without Web Speech support (e.g., Firefox) or users who deny microphone permission seamlessly fall back to the standard typed Ask input with zero disruption to DB-grounded Q&A or refusal guardrails.
+
+---
+
+## Horizontal Scaling with PostgreSQL + Redis Pub/Sub (G1)
+
+When `REDIS_URL` is unset or Redis is unreachable in local dev, the API starts normally using `InMemoryRealtimeBus` and logs a warning that multi-instance horizontal scaling is unavailable.
+
+To run **two backend instances locally** backed by PostgreSQL + Redis Pub/Sub:
+
+### 1. Start PostgreSQL & Redis via Docker Compose
+```bash
+docker compose up -d
+```
+
+### 2. Configure PostgreSQL + Redis in `.env`
+```dotenv
+DATABASE_URL="postgresql://krikbuzz:krikbuzz@localhost:5432/krikbuzz?schema=public"
+REDIS_URL="redis://localhost:6379"
+REDIS_CHANNEL_PREFIX="krikbuzz"
+ENABLE_DEMO_SIMULATOR="auto"
+```
+> Note: `apps/api/scripts/run-prisma.mjs` automatically selects `apps/api/prisma/schema.postgresql.prisma` whenever `DATABASE_URL` uses `postgres://` or `postgresql://`.
+
+### 3. Push Schema & Seed Admin
+```bash
+pnpm db:generate
+pnpm --filter @krikbuzz/api exec prisma db push --schema prisma/schema.postgresql.prisma
+pnpm seed:admin
+```
+
+### 4. Start Two API Instances on Separate Ports
+Terminal 1 (Instance 1 — port `4000`):
+```bash
+PORT=4000 INSTANCE_ID=api-1 pnpm --filter @krikbuzz/api dev
+```
+Terminal 2 (Instance 2 — port `4001`):
+```bash
+PORT=4001 INSTANCE_ID=api-2 pnpm --filter @krikbuzz/api dev
+```
+- Only one instance acquires the Redis demo-simulator leader lease (`krikbuzz:leader:demo-simulator`), so the simulator continues generating deliveries without duplicating balls across instances.
+- Both instances `psubscribe` to `krikbuzz:match:*`. When a delivery persists in PostgreSQL, it publishes once to Redis and broadcasts once to every client on both `:4000` and `:4001`.
+
+### 5. Verify Cross-Instance Broadcast & Reconnect Replay
+1. Connect WebSocket Client A to `ws://localhost:4000/ws?matchId=demo&since=0` and Client B to `ws://localhost:4001/ws?matchId=demo&since=0` (using `wscat`, Postman, or browser DevTools).
+2. Confirm both clients receive every new `ball` event once with matching strictly increasing `seq` values (`[krikbuzz-realtime] Redis Pub/Sub active` appears in both API logs).
+3. Disconnect Client B, wait 10 seconds while deliveries accumulate in PostgreSQL, then reconnect Client B to `ws://localhost:4001/ws?matchId=demo&since=<lastSeq>` — missed balls replay from PostgreSQL before `replay_complete` switches cleanly to live Redis frames.
 
 ---
 

@@ -1,0 +1,208 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String
+  passwordHash  String?   @map("password_hash")
+  googleId      String?   @unique @map("google_id")
+  emailVerified Boolean   @default(false) @map("email_verified")
+  role          String    @default("fan")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  verificationTokens  EmailVerificationToken[]
+  passwordResetTokens PasswordResetToken[]
+  predictions         Prediction[]
+  chatMessages        ChatMessage[]
+  pushSubscriptions   PushSubscription[]
+
+  @@map("users")
+}
+
+model Match {
+  id                   String   @id
+  title                String
+  format               String   @default("T20")
+  teamA                String   @map("team_a")
+  teamB                String   @map("team_b")
+  teamAShort           String   @map("team_a_short")
+  teamBShort           String   @map("team_b_short")
+  venue                String
+  oversLimit           Int      @default(20) @map("overs_limit")
+  status               String   @default("live")
+  currentInningsNumber Int      @default(1) @map("current_innings_number")
+  currentCycle         Int      @default(1) @map("current_cycle")
+  lastSeq              Int      @default(0) @map("last_seq")
+  resultText           String?  @map("result_text")
+  createdAt            DateTime @default(now()) @map("created_at")
+  updatedAt            DateTime @updatedAt @map("updated_at")
+
+  innings      Innings[]
+  balls        BallEvent[]
+  predictions  Prediction[]
+  chatMessages ChatMessage[]
+
+  @@map("matches")
+}
+
+model Innings {
+  id            String   @id @default(cuid())
+  matchId       String   @map("match_id")
+  cycle         Int      @default(1)
+  inningsNumber Int      @map("innings_number")
+  battingTeam   String   @map("batting_team")
+  bowlingTeam   String   @map("bowling_team")
+  status        String   @default("live")
+  targetRuns    Int?     @map("target_runs")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  match Match       @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  balls BallEvent[]
+
+  @@unique([matchId, cycle, inningsNumber])
+  @@index([matchId, status])
+  @@map("innings")
+}
+
+model BallEvent {
+  id              String   @id @default(cuid())
+  matchId         String   @map("match_id")
+  inningsId       String   @map("innings_id")
+  cycle           Int      @default(1)
+  inningsNumber   Int      @map("innings_number")
+  seq             Int
+  overNumber      Int      @map("over_number")
+  ballInOver      Int      @map("ball_in_over")
+  overDisplay     String   @map("over_display")
+  batter          String
+  nonStriker      String   @map("non_striker")
+  bowler          String
+  runsOffBat      Int      @default(0) @map("runs_off_bat")
+  extras          Int      @default(0)
+  extraType       String   @default("none") @map("extra_type")
+  totalRuns       Int      @default(0) @map("total_runs")
+  isLegal         Boolean  @default(true) @map("is_legal")
+  isBoundary      Boolean  @default(false) @map("is_boundary")
+  isWicket        Boolean  @default(false) @map("is_wicket")
+  wicketType      String?  @map("wicket_type")
+  dismissedBatter String?  @map("dismissed_batter")
+  commentary      String?
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  match            Match                        @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  innings          Innings                      @relation(fields: [inningsId], references: [id], onDelete: Cascade)
+  wicketDispatches WicketNotificationDispatch[]
+
+  @@unique([matchId, seq])
+  @@index([matchId, seq])
+  @@index([inningsId, overNumber])
+  @@map("ball_events")
+}
+
+model Prediction {
+  id            String    @id @default(cuid())
+  matchId       String    @map("match_id")
+  cycle         Int       @default(1)
+  inningsNumber Int       @map("innings_number")
+  overNumber    Int       @map("over_number")
+  userId        String    @map("user_id")
+  bucket        String
+  actualRuns    Int?      @map("actual_runs")
+  actualBucket  String?   @map("actual_bucket")
+  pointsAwarded Int?      @map("points_awarded")
+  scoredAt      DateTime? @map("scored_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  match Match @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([matchId, cycle, inningsNumber, overNumber, userId])
+  @@index([matchId, cycle, inningsNumber, overNumber])
+  @@index([matchId, userId])
+  @@map("predictions")
+}
+
+model ChatMessage {
+  id        String   @id @default(cuid())
+  matchId   String   @map("match_id")
+  userId    String   @map("user_id")
+  content   String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  match Match @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([matchId, createdAt])
+  @@map("chat_messages")
+}
+
+model EmailVerificationToken {
+  id        String    @id @default(cuid())
+  userId    String    @map("user_id")
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("email_verification_tokens")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String    @map("user_id")
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("password_reset_tokens")
+}
+
+model PushSubscription {
+  id          String   @id @default(cuid())
+  userId      String   @map("user_id")
+  endpoint    String   @unique
+  p256dh      String
+  auth        String
+  matchId     String?  @map("match_id")
+  enabled     Boolean  @default(true)
+  wicketsOnly Boolean  @default(true) @map("wickets_only")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  user       User                         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dispatches WicketNotificationDispatch[]
+
+  @@index([userId])
+  @@index([enabled, matchId])
+  @@map("push_subscriptions")
+}
+
+model WicketNotificationDispatch {
+  id             String   @id @default(cuid())
+  subscriptionId String   @map("subscription_id")
+  ballId         String   @map("ball_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  subscription PushSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  ball         BallEvent        @relation(fields: [ballId], references: [id], onDelete: Cascade)
+
+  @@unique([subscriptionId, ballId])
+  @@index([ballId])
+  @@map("wicket_notification_dispatches")
+}

@@ -12,6 +12,7 @@
 | **M7 (Bonus)** | Wicket Push Notifications (VAPID, Dedup, Preferences) | Completed & Tested | `15704f9` |
 | **M8 (Bonus)** | PWA Installable App & Offline IndexedDB Scorecard | Completed & Tested | `47a024e` |
 | **M9 (Bonus)** | Voice Ask the Match (SpeechRecognition & TTS) | Completed & Tested | `c4d0535` |
+| **G1 (Scaling)** | Horizontal Scaling with PostgreSQL & Redis Pub/Sub | Completed & Tested | Pending commit |
 
 ---
 
@@ -73,9 +74,10 @@
   - Text-to-speech (`SpeechSynthesis`) playback with immediate Stop controls (`Voice On/Off`, `Stop Speaking`, per-answer `Read answer aloud` / `Stop reading answer`), and safe fallback to text input when mic access is denied or unsupported
 
 ## Tested Features
-- **Backend (`apps/api`):** 53/53 passing across 8 suites (`auth` 16, `matches` 6, `realtime` 5, `predictions` 6, `chat` 5, `ai` 7, `ollama` 5, `notifications/push` 3)
-- **Frontend (`apps/web`):** 13/13 passing across 2 suites (`App.test.tsx` 10, `BonusFeatures.test.tsx` 3)
+- **Backend (`apps/api`):** 58/58 passing across 9 suites (`auth` 16, `matches` 6, `realtime` 5, `redisScaling` 5, `predictions` 6, `chat` 5, `ai` 7, `ollama` 5, `notifications/push` 3)
+- **Frontend (`apps/web`):** 16/16 passing across 2 suites (`App.test.tsx` 10, `BonusFeatures.test.tsx` 6)
 - **Workspace Checks:** `pnpm typecheck`, `pnpm lint`, and `pnpm build` passing cleanly
+- **G1 Multi-Instance Verification (`redisScaling.test.ts`):** Simulated two HTTP + WebSocket backend instances communicating via Redis Pub/Sub (`psubscribe` + `publish`), verifying single-delivery fan-out, DB `since=<seq>` reconnect replay + seamless Redis live stream resume, cross-instance chat & commentary delivery, simulator Redis leader lease + failover, and graceful single-instance fallback when `REDIS_URL` is unset or unreachable. Live multi-container Docker (`postgres:16-alpine` + `redis:7-alpine`) execution can be run via `docker compose up -d` using `docker-compose.yml` and `apps/api/prisma/schema.postgresql.prisma`.
 - **Local 50-User Concurrent Stress Regression (`apps/api/scripts/load-test/runner.ts` with live Ollama `qwen3:4b`):** 17/17 PASS, 0 FAIL, 0 BLOCKED (Phase B 50-client p95=56ms, max=200ms, 0 missing/duplicates; Phase C storm p95=32ms, max=59ms, 0 leaked abuse)
 - **Live Browser Verification (`http://localhost:5173`):** Verified `/manifest.webmanifest`, `/sw.js`, `/account` Wicket Push settings, live WebSocket `/matches/demo`, mobile `390x844` layout (`scrollWidth <= innerWidth`), and Ask the Match voice/TTS UI controls. Note: programmatic offline reload/context `setOffline` and `navigator.serviceWorker.getRegistration()` evaluation inside the automated browser sandbox are blocked by Playwright sandbox limits (verified in JSDOM automated test `M8` in `BonusFeatures.test.tsx`).
 

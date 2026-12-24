@@ -15,7 +15,18 @@ for (const envPath of [path.join(apiRoot, '.env'), path.join(repoRoot, '.env')])
   }
 }
 
-const args = process.argv.slice(2);
+const rawArgs = process.argv.slice(2);
+const dbUrl = (process.env.DATABASE_URL ?? '').trim().toLowerCase();
+const isPostgres =
+  dbUrl.startsWith('postgres://') || dbUrl.startsWith('postgresql://');
+const hasSchemaFlag = rawArgs.some(
+  (arg) => arg === '--schema' || arg.startsWith('--schema='),
+);
+const args =
+  isPostgres && !hasSchemaFlag && rawArgs.length > 0 && rawArgs[0] !== 'init'
+    ? [...rawArgs, '--schema', 'prisma/schema.postgresql.prisma']
+    : rawArgs;
+
 const prismaBin = path.join(
   apiRoot,
   'node_modules',

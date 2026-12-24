@@ -17,7 +17,7 @@ import {
 } from '../matches/match.repository.js';
 import { subscribeBallEvents } from '../matches/match.service.js';
 import { prisma } from '../../db/prisma.js';
-import { getRealtimeBus } from './realtimeBus.js';
+import { getRealtimeBus, type RealtimeBus } from './realtimeBus.js';
 
 const MAX_BUFFERED_BYTES = 1_048_576; // 1 MB backpressure limit per client
 const HEARTBEAT_INTERVAL_MS = 25_000;
@@ -52,24 +52,34 @@ export interface AttachedWsHandle {
   getConnectedCount: (matchId?: string) => number;
 }
 
+export interface AttachWebSocketOptions {
+  maxBufferedBytes?: number;
+  bus?: RealtimeBus;
+  subscribeToLocalRecordings?: boolean;
+}
+
 export function attachWebSocketServer(
   httpServer: HttpServer,
-  options: { maxBufferedBytes?: number } = {},
+  options: AttachWebSocketOptions = {},
 ): AttachedWsHandle {
   const maxBuffered = options.maxBufferedBytes ?? MAX_BUFFERED_BYTES;
+  const resolveBus = (): RealtimeBus => options.bus ?? getRealtimeBus();
+  const subscribeLocal = options.subscribeToLocalRecordings ?? true;
   const wss = new WebSocketServer({ noServer: true });
   const sessions = new Set<ClientSession>();
 
-  const unsubscribeBalls = subscribeBallEvents((outcome) => {
-    const msg: ServerWsMessage = {
-      type: 'ball',
-      seq: outcome.ball.seq,
-      matchId: outcome.ball.matchId,
-      ball: outcome.ball,
-      emittedAt: Date.now(),
-    };
-    void getRealtimeBus().publish(outcome.ball.matchId, msg);
-  });
+  const unsubscribeBalls = subscribeLocal
+    ? subscribeBallEvents((outcome) => {
+        const msg: ServerWsMessage = {
+          type: 'ball',
+          seq: outcome.ball.seq,
+          matchId: outcome.ball.matchId,
+          ball: outcome.ball,
+          emittedAt: Date.now(),
+        };
+        void resolveBus().publish(outcome.ball.matchId, msg);
+      })
+    : () => undefined;
 
   const heartbeatTimer = setInterval(() => {
     for (const session of sessions) {
@@ -156,7 +166,7 @@ export function attachWebSocketServer(
     });
 
     // Subscribe BEFORE querying DB so no ball emitted mid-replay is lost
-    session.unsubscribeBus = getRealtimeBus().subscribe(matchId, (message) => {
+    session.unsubscribeBus = resolveBus().subscribe(matchId, (message) => {
       if (session.phase === 'replaying') {
         session.pendingLiveQueue.push(message);
         return;
@@ -179,7 +189,12 @@ export function attachWebSocketServer(
         });
       }
 
-      // Drain any live events buffered during DB replay, deduplicated by lastSentSeq
+      // Drain any live events buffered during DB replay, preserving increasing ball seq & deduplicating
+      if (session.pendingLiveQueue.length > 1) {
+        session.pendingLiveQueue.sort((a, b) =>
+          a.type === 'ball' && b.type === 'ball' ? a.seq - b.seq : 0,
+        );
+      }
       while (session.pendingLiveQueue.length > 0) {
         if (ws.readyState !== WebSocket.OPEN) {
           return;
