@@ -5,8 +5,8 @@ services:
     plan: free
     region: singapore
     healthCheckPath: /api/health
-    buildCommand: COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack enable && pnpm install --frozen-lockfile --prod=false && pnpm --filter @krikbuzz/shared build && pnpm --filter @krikbuzz/api db:generate:pg && pnpm --filter @krikbuzz/api build
-    startCommand: pnpm --filter @krikbuzz/api start:prod
+    buildCommand: COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack pnpm install --frozen-lockfile --prod=false && COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack pnpm --filter @krikbuzz/shared build && COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack pnpm --filter @krikbuzz/api db:generate:pg && COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack pnpm --filter @krikbuzz/api build
+    startCommand: node apps/api/scripts/start-prod.mjs
     envVars:
       - key: NODE_VERSION
         value: "20.18.1"
