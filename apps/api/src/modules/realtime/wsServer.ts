@@ -9,26 +9,40 @@ import type { Server as HttpServer, IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { URL } from 'node:url';
 import { WebSocket, WebSocketServer } from 'ws';
-import type { ServerWsMessage } from '@krikbuzz/shared';
+import type { BallEventDto, ServerWsMessage } from '@krikbuzz/shared';
 import {
   DEMO_MATCH_ID,
-  ensureDemoMatch,
   getMatchBallsSince,
 } from '../matches/match.repository.js';
 import { subscribeBallEvents } from '../matches/match.service.js';
-import { prisma } from '../../db/prisma.js';
+import { NotFoundError } from '../../utils/errors.js';
+import {
+  getPerfStore,
+  logPerfSummaryIfNeeded,
+  runWithPerfContext,
+} from '../../utils/perfContext.js';
 import { getRealtimeBus, type RealtimeBus } from './realtimeBus.js';
 
 const MAX_BUFFERED_BYTES = 1_048_576; // 1 MB backpressure limit per client
 const HEARTBEAT_INTERVAL_MS = 25_000;
+
+interface QueuedLiveFrame {
+  message: ServerWsMessage;
+  serialized: string;
+}
 
 interface ClientSession {
   ws: WebSocket;
   matchId: string;
   phase: 'replaying' | 'live';
   lastSentSeq: number;
-  pendingLiveQueue: ServerWsMessage[];
+  pendingLiveQueue: QueuedLiveFrame[];
   isAlive: boolean;
+}
+
+interface MatchRoom {
+  matchId: string;
+  sessions: Set<ClientSession>;
   unsubscribeBus: () => void;
 }
 
@@ -67,6 +81,9 @@ export function attachWebSocketServer(
   const subscribeLocal = options.subscribeToLocalRecordings ?? true;
   const wss = new WebSocketServer({ noServer: true });
   const sessions = new Set<ClientSession>();
+  const rooms = new Map<string, MatchRoom>();
+  // Pre-serializes shared BallEventDto instances from the recent-ball cache across concurrent replays
+  const replayFrameCache = new WeakMap<BallEventDto, string>();
 
   const unsubscribeBalls = subscribeLocal
     ? subscribeBallEvents((outcome) => {
@@ -95,7 +112,11 @@ export function attachWebSocketServer(
   }, HEARTBEAT_INTERVAL_MS);
   heartbeatTimer.unref?.();
 
-  function deliverMessage(session: ClientSession, message: ServerWsMessage): void {
+  function deliverMessage(
+    session: ClientSession,
+    message: ServerWsMessage,
+    preSerialized?: string,
+  ): void {
     if (session.ws.readyState !== WebSocket.OPEN) {
       return;
     }
@@ -112,7 +133,61 @@ export function attachWebSocketServer(
       session.lastSentSeq = message.seq;
     }
 
-    session.ws.send(JSON.stringify(message));
+    session.ws.send(preSerialized ?? JSON.stringify(message));
+  }
+
+  function serializeReplayBall(ball: BallEventDto): string {
+    const cached = replayFrameCache.get(ball);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const serialized = JSON.stringify({
+      type: 'ball',
+      seq: ball.seq,
+      matchId: ball.matchId,
+      ball,
+      emittedAt: Date.now(),
+    } satisfies ServerWsMessage);
+    replayFrameCache.set(ball, serialized);
+    return serialized;
+  }
+
+  function joinRoom(session: ClientSession): void {
+    let room = rooms.get(session.matchId);
+    if (!room) {
+      const matchId = session.matchId;
+      const roomSessions = new Set<ClientSession>();
+      const unsubscribeBus = resolveBus().subscribe(matchId, (message) => {
+        if (roomSessions.size === 0) {
+          return;
+        }
+        // Pre-serialize once per room broadcast instead of once per connected fan
+        const serialized = JSON.stringify(message);
+        for (const member of roomSessions) {
+          if (member.phase === 'replaying') {
+            member.pendingLiveQueue.push({ message, serialized });
+            continue;
+          }
+          deliverMessage(member, message, serialized);
+        }
+      });
+      room = { matchId, sessions: roomSessions, unsubscribeBus };
+      rooms.set(matchId, room);
+    }
+    room.sessions.add(session);
+  }
+
+  function leaveRoom(session: ClientSession): void {
+    sessions.delete(session);
+    const room = rooms.get(session.matchId);
+    if (!room) {
+      return;
+    }
+    room.sessions.delete(session);
+    if (room.sessions.size === 0) {
+      room.unsubscribeBus();
+      rooms.delete(session.matchId);
+    }
   }
 
   async function handleConnection(
@@ -120,25 +195,6 @@ export function attachWebSocketServer(
     matchId: string,
     sinceSeq: number,
   ): Promise<void> {
-    if (matchId === DEMO_MATCH_ID) {
-      await ensureDemoMatch();
-    }
-
-    const matchExists = await prisma.match.findUnique({
-      where: { id: matchId },
-      select: { id: true },
-    });
-
-    if (!matchExists) {
-      sendJson(ws, {
-        type: 'error',
-        code: 'MATCH_NOT_FOUND',
-        message: `Match '${matchId}' not found`,
-      });
-      ws.close(1008, 'Match not found');
-      return;
-    }
-
     const session: ClientSession = {
       ws,
       matchId,
@@ -146,32 +202,22 @@ export function attachWebSocketServer(
       lastSentSeq: sinceSeq,
       pendingLiveQueue: [],
       isAlive: true,
-      unsubscribeBus: () => undefined,
     };
 
     sessions.add(session);
+    // Subscribe to the match room BEFORE querying DB so no ball emitted mid-replay is lost
+    joinRoom(session);
 
     ws.on('pong', () => {
       session.isAlive = true;
     });
 
     ws.on('close', () => {
-      session.unsubscribeBus();
-      sessions.delete(session);
+      leaveRoom(session);
     });
 
     ws.on('error', () => {
-      session.unsubscribeBus();
-      sessions.delete(session);
-    });
-
-    // Subscribe BEFORE querying DB so no ball emitted mid-replay is lost
-    session.unsubscribeBus = resolveBus().subscribe(matchId, (message) => {
-      if (session.phase === 'replaying') {
-        session.pendingLiveQueue.push(message);
-        return;
-      }
-      deliverMessage(session, message);
+      leaveRoom(session);
     });
 
     try {
@@ -180,19 +226,25 @@ export function attachWebSocketServer(
         if (ws.readyState !== WebSocket.OPEN) {
           return;
         }
-        deliverMessage(session, {
-          type: 'ball',
-          seq: ball.seq,
-          matchId: ball.matchId,
-          ball,
-          emittedAt: Date.now(),
-        });
+        deliverMessage(
+          session,
+          {
+            type: 'ball',
+            seq: ball.seq,
+            matchId: ball.matchId,
+            ball,
+            emittedAt: Date.now(),
+          },
+          serializeReplayBall(ball),
+        );
       }
 
       // Drain any live events buffered during DB replay, preserving increasing ball seq & deduplicating
       if (session.pendingLiveQueue.length > 1) {
         session.pendingLiveQueue.sort((a, b) =>
-          a.type === 'ball' && b.type === 'ball' ? a.seq - b.seq : 0,
+          a.message.type === 'ball' && b.message.type === 'ball'
+            ? a.message.seq - b.message.seq
+            : 0,
         );
       }
       while (session.pendingLiveQueue.length > 0) {
@@ -200,7 +252,7 @@ export function attachWebSocketServer(
           return;
         }
         const queued = session.pendingLiveQueue.shift()!;
-        deliverMessage(session, queued);
+        deliverMessage(session, queued.message, queued.serialized);
       }
 
       session.phase = 'live';
@@ -209,7 +261,23 @@ export function attachWebSocketServer(
         matchId,
         lastSeq: session.lastSentSeq,
       });
-    } catch {
+    } catch (err) {
+      leaveRoom(session);
+      if (err instanceof NotFoundError) {
+        sendJson(ws, {
+          type: 'error',
+          code: 'MATCH_NOT_FOUND',
+          message: `Match '${matchId}' not found`,
+        });
+        ws.close(1008, 'Match not found');
+        return;
+      }
+      if (process.env.NODE_ENV !== 'test') {
+        console.error(
+          '[krikbuzz-ws] Replay error:',
+          err instanceof Error ? err.message : err,
+        );
+      }
       ws.close(1011, 'Failed to replay missed balls');
     }
   }
@@ -238,7 +306,13 @@ export function attachWebSocketServer(
     }
 
     wss.handleUpgrade(request, socket, head, (ws) => {
-      void handleConnection(ws, matchId, sinceNum);
+      void runWithPerfContext(`WS /ws?matchId=${matchId}`, async () => {
+        await handleConnection(ws, matchId, sinceNum);
+        const store = getPerfStore();
+        if (store) {
+          logPerfSummaryIfNeeded(store, 101);
+        }
+      });
     });
   }
 
@@ -258,8 +332,11 @@ export function attachWebSocketServer(
       clearInterval(heartbeatTimer);
       unsubscribeBalls();
       httpServer.off('upgrade', handleUpgrade);
+      for (const room of rooms.values()) {
+        room.unsubscribeBus();
+      }
+      rooms.clear();
       for (const session of sessions) {
-        session.unsubscribeBus();
         session.ws.terminate();
       }
       sessions.clear();

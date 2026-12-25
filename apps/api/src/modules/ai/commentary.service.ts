@@ -1,6 +1,11 @@
 import type { BallEventDto } from '@krikbuzz/shared';
 import { prisma } from '../../db/prisma.js';
 import { getAiClient } from '../../services/aiClient.service.js';
+import {
+  cacheKeyMatchDetail,
+  cacheKeyRecentBalls,
+  invalidateCacheKeys,
+} from '../../utils/cache.js';
 import { getRealtimeBus } from '../realtime/realtimeBus.js';
 
 export type BallCommentaryGenerator = (ball: BallEventDto) => Promise<string>;
@@ -189,6 +194,10 @@ async function persistAndPublishCommentary(
     });
 
     if (updated.count > 0) {
+      await invalidateCacheKeys([
+        cacheKeyMatchDetail(ball.matchId),
+        cacheKeyRecentBalls(ball.matchId),
+      ]);
       await getRealtimeBus().publish(ball.matchId, {
         type: 'commentary',
         matchId: ball.matchId,

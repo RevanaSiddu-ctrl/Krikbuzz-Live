@@ -24,6 +24,10 @@ export interface RedisPubClient {
     numkeys: number,
     ...args: Array<string | number>
   ): Promise<unknown>;
+  get?(key: string): Promise<string | null>;
+  psetex?(key: string, milliseconds: number, value: string): Promise<unknown>;
+  del?(...keys: string[]): Promise<number>;
+  incr?(key: string): Promise<number>;
   quit(): Promise<unknown>;
   disconnect?(): void;
   on?(event: string, listener: (...args: unknown[]) => void): unknown;
@@ -49,6 +53,12 @@ interface RedisPubSubEnvelope {
   originInstanceId: string;
   matchId: string;
   message: ServerWsMessage;
+}
+
+export interface CacheInvalidationPayload {
+  originInstanceId: string;
+  keys?: string[];
+  matchListGenBump?: boolean;
 }
 
 const RENEW_LEASE_LUA = `
@@ -89,6 +99,18 @@ export class RedisRealtimeBus implements RealtimeBusLike {
     rawPayload: string,
   ): void => {
     if (this.closed) return;
+    if (channel === this.cacheInvalidateChannel) {
+      try {
+        const payload = JSON.parse(rawPayload) as CacheInvalidationPayload;
+        if (payload && payload.originInstanceId !== this.instanceId) {
+          this.emitter.emit('cache:invalidate', payload);
+        }
+      } catch {
+        // Ignore malformed cache invalidation frames
+      }
+      return;
+    }
+
     let parsed: RedisPubSubEnvelope;
     try {
       parsed = JSON.parse(rawPayload) as RedisPubSubEnvelope;
@@ -120,6 +142,10 @@ export class RedisRealtimeBus implements RealtimeBusLike {
     return `${this.channelPrefix}:match:*`;
   }
 
+  get cacheInvalidateChannel(): string {
+    return `${this.channelPrefix}:cache:invalidate`;
+  }
+
   channelForMatch(matchId: string): string {
     return `${this.channelPrefix}:match:${matchId}`;
   }
@@ -128,7 +154,47 @@ export class RedisRealtimeBus implements RealtimeBusLike {
     if (this.initialized || this.closed) return;
     this.subClient.on('pmessage', this.handlePMessage);
     await this.subClient.psubscribe(this.pattern);
+    await this.subClient.psubscribe(this.cacheInvalidateChannel);
     this.initialized = true;
+  }
+
+  getCacheClient(): RedisPubClient | null {
+    if (this.closed) return null;
+    if (
+      typeof this.pubClient.get === 'function' &&
+      typeof this.pubClient.psetex === 'function' &&
+      typeof this.pubClient.del === 'function'
+    ) {
+      return this.pubClient;
+    }
+    return null;
+  }
+
+  async publishCacheInvalidation(
+    payload: Omit<CacheInvalidationPayload, 'originInstanceId'>,
+  ): Promise<void> {
+    if (this.closed) return;
+    try {
+      const envelope: CacheInvalidationPayload = {
+        originInstanceId: this.instanceId,
+        ...payload,
+      };
+      await this.pubClient.publish(
+        this.cacheInvalidateChannel,
+        JSON.stringify(envelope),
+      );
+    } catch {
+      // Cache invalidation broadcast failure must never break writes or live broadcast
+    }
+  }
+
+  onCacheInvalidation(
+    handler: (payload: CacheInvalidationPayload) => void,
+  ): () => void {
+    this.emitter.on('cache:invalidate', handler);
+    return () => {
+      this.emitter.off('cache:invalidate', handler);
+    };
   }
 
   async publish(matchId: string, message: ServerWsMessage): Promise<void> {

@@ -78,6 +78,26 @@ const envSchema = z.object({
     .enum(['auto', 'true', 'false'])
     .default('auto'),
   INSTANCE_ID: optionalNonEmpty,
+  CACHE_ENABLED: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((v) => v === 'true'),
+  CACHE_TTL_MATCH_MS: z.coerce.number().int().min(500).max(60000).default(5000),
+  CACHE_TTL_MATCH_LIST_MS: z.coerce
+    .number()
+    .int()
+    .min(500)
+    .max(60000)
+    .default(5000),
+  CACHE_TTL_BALLS_MS: z.coerce.number().int().min(500).max(60000).default(10000),
+  CACHE_TTL_LEADERBOARD_MS: z.coerce
+    .number()
+    .int()
+    .min(500)
+    .max(60000)
+    .default(15000),
+  CACHE_TTL_CHAT_MS: z.coerce.number().int().min(500).max(60000).default(10000),
+  CACHE_L1_MAX_ENTRIES: z.coerce.number().int().min(10).max(5000).default(200),
 });
 
 export type AppConfig = z.infer<typeof envSchema>;

@@ -7,11 +7,89 @@ import type {
   WicketType,
 } from '@krikbuzz/shared';
 import { ensureSqliteConfigured, prisma } from '../../db/prisma.js';
+import {
+  RECENT_BALLS_CACHE_LIMIT,
+  getCachedMatchDetail,
+  getCachedMatchList,
+  getCachedRecentBallsWindow,
+  invalidateCacheKeys,
+  invalidateMatchListCache,
+  cacheKeyMatchDetail,
+} from '../../utils/cache.js';
 import { BadRequestError, NotFoundError } from '../../utils/errors.js';
 import { DEMO_OVERS_LIMIT, getFixtureForCycle } from './fixtures.js';
 import { computeDeliveryOutcome, deriveInningsScorecard } from './scorecard.js';
 
 export const DEMO_MATCH_ID = 'demo';
+
+const MATCH_SUMMARY_SELECT = {
+  id: true,
+  title: true,
+  format: true,
+  teamA: true,
+  teamB: true,
+  teamAShort: true,
+  teamBShort: true,
+  venue: true,
+  oversLimit: true,
+  status: true,
+  currentInningsNumber: true,
+  currentCycle: true,
+  lastSeq: true,
+  resultText: true,
+} as const;
+
+const INNINGS_SCORECARD_SELECT = {
+  id: true,
+  matchId: true,
+  cycle: true,
+  inningsNumber: true,
+  battingTeam: true,
+  bowlingTeam: true,
+  status: true,
+  targetRuns: true,
+} as const;
+
+const BALL_SCORECARD_SELECT = {
+  inningsId: true,
+  batter: true,
+  nonStriker: true,
+  bowler: true,
+  runsOffBat: true,
+  extras: true,
+  extraType: true,
+  totalRuns: true,
+  isLegal: true,
+  isWicket: true,
+  wicketType: true,
+  dismissedBatter: true,
+} as const;
+
+const BALL_EVENT_DTO_SELECT = {
+  id: true,
+  matchId: true,
+  inningsId: true,
+  cycle: true,
+  inningsNumber: true,
+  seq: true,
+  overNumber: true,
+  ballInOver: true,
+  overDisplay: true,
+  batter: true,
+  nonStriker: true,
+  bowler: true,
+  runsOffBat: true,
+  extras: true,
+  extraType: true,
+  totalRuns: true,
+  isLegal: true,
+  isBoundary: true,
+  isWicket: true,
+  wicketType: true,
+  dismissedBatter: true,
+  commentary: true,
+  createdAt: true,
+} as const;
 
 const matchWriteLocks = new Map<string, Promise<unknown>>();
 
@@ -179,57 +257,96 @@ export async function createMatchRecord(params: {
       },
     });
   });
+
+  await Promise.all([
+    invalidateMatchListCache(),
+    invalidateCacheKeys([cacheKeyMatchDetail(params.id)]),
+  ]);
 }
 
-async function buildMatchSummary(matchId: string): Promise<MatchSummaryDto | null> {
-  const match = await prisma.match.findUnique({
-    where: { id: matchId },
-  });
-  if (!match) {
-    return null;
-  }
+const EPOCH_ISO = new Date(0).toISOString();
 
-  const inningsRows = await prisma.innings.findMany({
-    where: { matchId: match.id, cycle: match.currentCycle },
-    orderBy: { inningsNumber: 'asc' },
-    include: {
-      balls: {
-        orderBy: { seq: 'asc' },
-      },
+function toScorecardBallInput(row: {
+  inningsId: string;
+  batter: string;
+  nonStriker: string;
+  bowler: string;
+  runsOffBat: number;
+  extras: number;
+  extraType: string;
+  totalRuns: number;
+  isLegal: boolean;
+  isWicket: boolean;
+  wicketType: string | null;
+  dismissedBatter: string | null;
+}): BallEventDto {
+  return {
+    id: '',
+    matchId: '',
+    inningsId: row.inningsId,
+    cycle: 1,
+    inningsNumber: 1,
+    seq: 0,
+    overNumber: 1,
+    ballInOver: 1,
+    overDisplay: '0.0',
+    batter: row.batter,
+    nonStriker: row.nonStriker,
+    bowler: row.bowler,
+    runsOffBat: row.runsOffBat,
+    extras: row.extras,
+    extraType: row.extraType as ExtraType,
+    totalRuns: row.totalRuns,
+    isLegal: row.isLegal,
+    isBoundary: row.runsOffBat === 4 || row.runsOffBat === 6,
+    isWicket: row.isWicket,
+    wicketType: (row.wicketType as WicketType | null) ?? null,
+    dismissedBatter: row.dismissedBatter,
+    commentary: null,
+    createdAt: EPOCH_ISO,
+  };
+}
+
+export interface MatchSimulationState {
+  id: string;
+  teamA: string;
+  teamB: string;
+  status: string;
+  currentCycle: number;
+  currentInningsNumber: number;
+}
+
+export async function getMatchSimulationState(
+  matchId: string,
+): Promise<MatchSimulationState | null> {
+  let match = await prisma.match.findUnique({
+    where: { id: matchId },
+    select: {
+      id: true,
+      teamA: true,
+      teamB: true,
+      status: true,
+      currentCycle: true,
+      currentInningsNumber: true,
     },
   });
 
-  const innings = inningsRows.map((inn) =>
-    deriveInningsScorecard(
-      {
-        id: inn.id,
-        inningsNumber: inn.inningsNumber,
-        battingTeam: inn.battingTeam,
-        bowlingTeam: inn.bowlingTeam,
-        status: inn.status,
-        targetRuns: inn.targetRuns,
+  if (!match && matchId === DEMO_MATCH_ID) {
+    await ensureDemoMatch();
+    match = await prisma.match.findUnique({
+      where: { id: matchId },
+      select: {
+        id: true,
+        teamA: true,
+        teamB: true,
+        status: true,
+        currentCycle: true,
+        currentInningsNumber: true,
       },
-      inn.balls.map(toBallEventDto),
-    ),
-  );
+    });
+  }
 
-  return {
-    id: match.id,
-    title: match.title,
-    format: match.format,
-    teamA: match.teamA,
-    teamB: match.teamB,
-    teamAShort: match.teamAShort,
-    teamBShort: match.teamBShort,
-    venue: match.venue,
-    oversLimit: match.oversLimit,
-    status: match.status,
-    currentInningsNumber: match.currentInningsNumber,
-    currentCycle: match.currentCycle,
-    lastSeq: match.lastSeq,
-    resultText: match.resultText,
-    innings,
-  };
+  return match;
 }
 
 export interface ListMatchesOptions {
@@ -248,14 +365,18 @@ export interface ListMatchesResult {
 }
 
 /**
- * Lists matches using DB-level filtering and bounded pagination (default 24, max 50)
- * so large match catalogs (1,000+ matches) never trigger full-table scorecard scans.
+ * Lists matches using DB-level filtering, bounded pagination (default 24, max 50),
+ * and batched innings/ball queries (O(1) queries regardless of match count).
  */
 export async function listAllMatches(
   options: ListMatchesOptions = {},
 ): Promise<ListMatchesResult> {
-  await ensureDemoMatch();
+  return getCachedMatchList(options, () => listAllMatchesFromDb(options));
+}
 
+async function listAllMatchesFromDb(
+  options: ListMatchesOptions = {},
+): Promise<ListMatchesResult> {
   const limit = Math.min(Math.max(1, Math.trunc(options.limit ?? 24)), 50);
   const offset = Math.max(0, Math.trunc(options.offset ?? 0));
   const search = options.search?.trim();
@@ -275,42 +396,158 @@ export async function listAllMatches(
       : {}),
   };
 
-  const total = await prisma.match.count({ where });
-  const demoMatchesFilter = await prisma.match.findFirst({
-    where: { ...where, id: DEMO_MATCH_ID },
-    select: { id: true },
-  });
-  const hasDemo = demoMatchesFilter !== null;
+  let total = 0;
+  let selectedMatches: Array<{
+    id: string;
+    title: string;
+    format: string;
+    teamA: string;
+    teamB: string;
+    teamAShort: string;
+    teamBShort: string;
+    venue: string;
+    oversLimit: number;
+    status: string;
+    currentInningsNumber: number;
+    currentCycle: number;
+    lastSeq: number;
+    resultText: string | null;
+  }> = [];
 
-  const selectedIds: string[] = [];
   if (offset === 0) {
-    if (hasDemo) {
-      selectedIds.push(DEMO_MATCH_ID);
-    }
-    const remainingTake = Math.max(0, limit - selectedIds.length);
-    if (remainingTake > 0) {
-      const otherRows = await prisma.match.findMany({
+    const [initialTotal, initialDemo, otherRows] = await Promise.all([
+      prisma.match.count({ where }),
+      prisma.match.findFirst({
+        where: { ...where, id: DEMO_MATCH_ID },
+        select: MATCH_SUMMARY_SELECT,
+      }),
+      prisma.match.findMany({
         where: { ...where, id: { not: DEMO_MATCH_ID } },
         orderBy: [{ status: 'desc' }, { createdAt: 'desc' }],
-        take: remainingTake,
-        select: { id: true },
-      });
-      for (const r of otherRows) selectedIds.push(r.id);
+        take: limit,
+        select: MATCH_SUMMARY_SELECT,
+      }),
+    ]);
+
+    total = initialTotal;
+    let demoRow = initialDemo;
+
+    // Self-heal cold/empty DBs without issuing an upfront check on steady-state reads
+    if (!demoRow && !search && (!options.status || options.status === 'live')) {
+      await ensureDemoMatch();
+      const [refetchedTotal, refetchedDemo] = await Promise.all([
+        prisma.match.count({ where }),
+        prisma.match.findFirst({
+          where: { ...where, id: DEMO_MATCH_ID },
+          select: MATCH_SUMMARY_SELECT,
+        }),
+      ]);
+      total = refetchedTotal;
+      demoRow = refetchedDemo;
     }
+
+    selectedMatches = [
+      ...(demoRow ? [demoRow] : []),
+      ...otherRows,
+    ].slice(0, limit);
   } else {
-    const adjustedSkip = Math.max(0, offset - (hasDemo ? 1 : 0));
-    const otherRows = await prisma.match.findMany({
-      where: { ...where, id: { not: DEMO_MATCH_ID } },
-      orderBy: [{ status: 'desc' }, { createdAt: 'desc' }],
-      skip: adjustedSkip,
-      take: limit,
-      select: { id: true },
-    });
-    for (const r of otherRows) selectedIds.push(r.id);
+    const [initialTotal, demoExists, otherRows] = await Promise.all([
+      prisma.match.count({ where }),
+      prisma.match.findFirst({
+        where: { ...where, id: DEMO_MATCH_ID },
+        select: { id: true },
+      }),
+      prisma.match.findMany({
+        where: { ...where, id: { not: DEMO_MATCH_ID } },
+        orderBy: [{ status: 'desc' }, { createdAt: 'desc' }],
+        skip: Math.max(0, offset - 1),
+        take: limit,
+        select: MATCH_SUMMARY_SELECT,
+      }),
+    ]);
+
+    total = initialTotal;
+    // If demo did not match `where`, adjust skip by 1 without extra query when offset > 1
+    if (demoExists === null && offset > 0) {
+      selectedMatches = await prisma.match.findMany({
+        where: { ...where, id: { not: DEMO_MATCH_ID } },
+        orderBy: [{ status: 'desc' }, { createdAt: 'desc' }],
+        skip: offset,
+        take: limit,
+        select: MATCH_SUMMARY_SELECT,
+      });
+    } else {
+      selectedMatches = otherRows;
+    }
   }
 
-  const summaries = await Promise.all(selectedIds.map((id) => buildMatchSummary(id)));
-  const matches = summaries.filter((m): m is MatchSummaryDto => m !== null);
+  if (selectedMatches.length === 0) {
+    return {
+      matches: [],
+      total,
+      limit,
+      offset,
+      hasMore: false,
+    };
+  }
+
+  const inningsRows = await prisma.innings.findMany({
+    where: {
+      OR: selectedMatches.map((m) => ({
+        matchId: m.id,
+        cycle: m.currentCycle,
+      })),
+    },
+    orderBy: [{ matchId: 'asc' }, { inningsNumber: 'asc' }],
+    select: INNINGS_SCORECARD_SELECT,
+  });
+
+  const ballsByInningsId = new Map<string, BallEventDto[]>();
+  if (inningsRows.length > 0) {
+    const ballRows = await prisma.ballEvent.findMany({
+      where: {
+        inningsId: { in: inningsRows.map((inn) => inn.id) },
+      },
+      orderBy: { seq: 'asc' },
+      select: BALL_SCORECARD_SELECT,
+    });
+
+    for (const ball of ballRows) {
+      let bucket = ballsByInningsId.get(ball.inningsId);
+      if (!bucket) {
+        bucket = [];
+        ballsByInningsId.set(ball.inningsId, bucket);
+      }
+      bucket.push(toScorecardBallInput(ball));
+    }
+  }
+
+  const inningsByMatchId = new Map<string, ReturnType<typeof deriveInningsScorecard>[]>();
+  for (const inn of inningsRows) {
+    let list = inningsByMatchId.get(inn.matchId);
+    if (!list) {
+      list = [];
+      inningsByMatchId.set(inn.matchId, list);
+    }
+    list.push(
+      deriveInningsScorecard(
+        {
+          id: inn.id,
+          inningsNumber: inn.inningsNumber,
+          battingTeam: inn.battingTeam,
+          bowlingTeam: inn.bowlingTeam,
+          status: inn.status,
+          targetRuns: inn.targetRuns,
+        },
+        ballsByInningsId.get(inn.id) ?? [],
+      ),
+    );
+  }
+
+  const matches: MatchSummaryDto[] = selectedMatches.map((match) => ({
+    ...match,
+    innings: inningsByMatchId.get(match.id) ?? [],
+  }));
 
   return {
     matches,
@@ -324,24 +561,65 @@ export async function listAllMatches(
 export async function getMatchDetailById(
   matchId: string,
 ): Promise<MatchDetailDto | null> {
-  if (matchId === DEMO_MATCH_ID) {
+  return getCachedMatchDetail(matchId, () => getMatchDetailByIdFromDb(matchId));
+}
+
+async function getMatchDetailByIdFromDb(
+  matchId: string,
+): Promise<MatchDetailDto | null> {
+  let match = await prisma.match.findUnique({
+    where: { id: matchId },
+    select: MATCH_SUMMARY_SELECT,
+  });
+
+  if (!match && matchId === DEMO_MATCH_ID) {
     await ensureDemoMatch();
+    match = await prisma.match.findUnique({
+      where: { id: matchId },
+      select: MATCH_SUMMARY_SELECT,
+    });
   }
 
-  const summary = await buildMatchSummary(matchId);
-  if (!summary) {
+  if (!match) {
     return null;
   }
 
-  const recentRows = await prisma.ballEvent.findMany({
-    where: { matchId, cycle: summary.currentCycle },
-    orderBy: { seq: 'desc' },
-    take: 24,
+  const inningsRows = await prisma.innings.findMany({
+    where: { matchId: match.id, cycle: match.currentCycle },
+    orderBy: { inningsNumber: 'asc' },
+    select: {
+      ...INNINGS_SCORECARD_SELECT,
+      balls: {
+        orderBy: { seq: 'asc' },
+        select: BALL_EVENT_DTO_SELECT,
+      },
+    },
   });
 
+  const allCycleBalls: BallEventDto[] = [];
+  const innings = inningsRows.map((inn) => {
+    const ballDtos = inn.balls.map(toBallEventDto);
+    allCycleBalls.push(...ballDtos);
+    return deriveInningsScorecard(
+      {
+        id: inn.id,
+        inningsNumber: inn.inningsNumber,
+        battingTeam: inn.battingTeam,
+        bowlingTeam: inn.bowlingTeam,
+        status: inn.status,
+        targetRuns: inn.targetRuns,
+      },
+      ballDtos,
+    );
+  });
+
+  // Derive recentBalls directly from already-fetched cycle balls (avoids duplicate DB query)
+  const recentBalls = allCycleBalls.slice(-24);
+
   return {
-    ...summary,
-    recentBalls: recentRows.reverse().map(toBallEventDto),
+    ...match,
+    innings,
+    recentBalls,
   };
 }
 
@@ -349,25 +627,84 @@ export async function getMatchBallsSince(
   matchId: string,
   sinceSeq: number,
 ): Promise<BallEventDto[]> {
-  if (matchId === DEMO_MATCH_ID) {
-    await ensureDemoMatch();
+  const recentWindow = await getCachedRecentBallsWindow(matchId, async () => {
+    const [matchExists, newestDesc] = await Promise.all([
+      prisma.match.findUnique({
+        where: { id: matchId },
+        select: { id: true },
+      }),
+      prisma.ballEvent.findMany({
+        where: { matchId },
+        orderBy: { seq: 'desc' },
+        take: RECENT_BALLS_CACHE_LIMIT + 1,
+        select: BALL_EVENT_DTO_SELECT,
+      }),
+    ]);
+
+    if (!matchExists) {
+      if (matchId === DEMO_MATCH_ID) {
+        await ensureDemoMatch();
+        return { minSeq: 0, maxSeq: 0, completeFromZero: true, balls: [] };
+      }
+      throw new NotFoundError(`Match '${matchId}' not found`);
+    }
+
+    const completeFromZero = newestDesc.length <= RECENT_BALLS_CACHE_LIMIT;
+    const recentSlice = newestDesc
+      .slice(0, RECENT_BALLS_CACHE_LIMIT)
+      .reverse()
+      .map(toBallEventDto);
+    const minSeq = recentSlice.length > 0 ? recentSlice[0]!.seq : 0;
+    const maxSeq =
+      recentSlice.length > 0 ? recentSlice[recentSlice.length - 1]!.seq : 0;
+
+    return {
+      minSeq,
+      maxSeq,
+      completeFromZero,
+      balls: recentSlice,
+    };
+  });
+
+  if (
+    recentWindow.completeFromZero ||
+    (recentWindow.balls.length > 0 && sinceSeq >= recentWindow.minSeq - 1)
+  ) {
+    if (sinceSeq >= recentWindow.maxSeq) {
+      return [];
+    }
+    return recentWindow.balls.filter((b) => b.seq > sinceSeq);
   }
 
-  const matchExists = await prisma.match.findUnique({
-    where: { id: matchId },
-    select: { id: true },
-  });
+  return getMatchBallsSinceFromDb(matchId, sinceSeq);
+}
+
+async function getMatchBallsSinceFromDb(
+  matchId: string,
+  sinceSeq: number,
+): Promise<BallEventDto[]> {
+  const [matchExists, rows] = await Promise.all([
+    prisma.match.findUnique({
+      where: { id: matchId },
+      select: { id: true },
+    }),
+    prisma.ballEvent.findMany({
+      where: {
+        matchId,
+        seq: { gt: sinceSeq },
+      },
+      orderBy: { seq: 'asc' },
+      select: BALL_EVENT_DTO_SELECT,
+    }),
+  ]);
+
   if (!matchExists) {
+    if (matchId === DEMO_MATCH_ID) {
+      await ensureDemoMatch();
+      return [];
+    }
     throw new NotFoundError(`Match '${matchId}' not found`);
   }
-
-  const rows = await prisma.ballEvent.findMany({
-    where: {
-      matchId,
-      seq: { gt: sinceSeq },
-    },
-    orderBy: { seq: 'asc' },
-  });
 
   return rows.map(toBallEventDto);
 }
@@ -815,4 +1152,9 @@ export async function syncDemoOversLimitForSimulator(): Promise<void> {
       });
     }),
   );
+
+  await Promise.all([
+    invalidateMatchListCache(),
+    invalidateCacheKeys([cacheKeyMatchDetail(DEMO_MATCH_ID)]),
+  ]);
 }

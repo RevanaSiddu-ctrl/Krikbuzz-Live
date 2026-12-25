@@ -9,6 +9,12 @@ import { authRouter } from './modules/auth/auth.routes.js';
 import { matchRouter } from './modules/matches/match.routes.js';
 import { pushRouter } from './modules/notifications/push.routes.js';
 import { ForbiddenError } from './utils/errors.js';
+import {
+  getElapsedMs,
+  getPerfStore,
+  logPerfSummaryIfNeeded,
+  runWithPerfContext,
+} from './utils/perfContext.js';
 
 export function createApp(): Express {
   const app = express();
@@ -42,6 +48,31 @@ export function createApp(): Express {
   );
 
   app.use(express.json({ limit: '16kb' }));
+
+  app.use((req, res, next) => {
+    const label = `${req.method} ${req.path}`;
+    runWithPerfContext(label, () => {
+      const store = getPerfStore();
+      if (store) {
+        const origWriteHead = res.writeHead.bind(res);
+        res.writeHead = ((...args: Parameters<typeof res.writeHead>) => {
+          if (!res.headersSent) {
+            const totalMs = getElapsedMs(store);
+            res.setHeader(
+              'Server-Timing',
+              `total;dur=${totalMs.toFixed(1)}, db;dur=${store.dbDurationMs.toFixed(1)};desc="queries=${store.dbQueryCount}"`,
+            );
+          }
+          return origWriteHead(...args);
+        }) as typeof res.writeHead;
+
+        res.on('finish', () => {
+          logPerfSummaryIfNeeded(store, res.statusCode);
+        });
+      }
+      next();
+    });
+  });
 
   app.get('/api/health', (_req, res) => {
     const body: HealthResponse = { status: 'ok' };

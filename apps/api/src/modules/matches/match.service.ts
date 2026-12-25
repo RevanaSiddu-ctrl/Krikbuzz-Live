@@ -3,6 +3,11 @@ import type {
   MatchDetailDto,
   RecordBallInput,
 } from '@krikbuzz/shared';
+import {
+  cacheKeyLeaderboard,
+  invalidateCacheKeys,
+  invalidateMatchCachesOnDelivery,
+} from '../../utils/cache.js';
 import { NotFoundError } from '../../utils/errors.js';
 import { scheduleBallCommentary } from '../ai/commentary.service.js';
 import { scheduleWicketPushNotifications } from '../notifications/push.service.js';
@@ -57,6 +62,17 @@ export async function recordBall(
   options: { loopOnComplete?: boolean } = {},
 ): Promise<RecordedBallOutcome> {
   const outcome = await recordDeliveryTransaction(matchId, input, options);
+  const startedNewCycle =
+    outcome.ball.cycle > 1 &&
+    outcome.ball.inningsNumber === 1 &&
+    outcome.ball.overNumber === 1 &&
+    outcome.ball.ballInOver === 1;
+
+  await invalidateMatchCachesOnDelivery({
+    matchId: outcome.ball.matchId,
+    includeLeaderboard: outcome.matchCompleted || startedNewCycle,
+    includeChat: outcome.matchCompleted || startedNewCycle,
+  });
 
   if (outcome.overCompleted && outcome.completedOverNumber !== null) {
     await scoreCompletedOverPredictions({
@@ -66,6 +82,7 @@ export async function recordBall(
       inningsNumber: outcome.ball.inningsNumber,
       overNumber: outcome.completedOverNumber,
     });
+    await invalidateCacheKeys([cacheKeyLeaderboard(outcome.ball.matchId)]);
     void getRealtimeBus().publish(outcome.ball.matchId, {
       type: 'leaderboard_updated',
       matchId: outcome.ball.matchId,

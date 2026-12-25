@@ -3,8 +3,7 @@ import { NotFoundError } from '../../utils/errors.js';
 import { getFixtureForCycle, getTeamSquad } from '../matches/fixtures.js';
 import {
   DEMO_MATCH_ID,
-  ensureDemoMatch,
-  getMatchDetailById,
+  getMatchSimulationState,
   syncDemoOversLimitForSimulator,
 } from '../matches/match.repository.js';
 import { recordBall, type RecordedBallOutcome } from '../matches/match.service.js';
@@ -166,10 +165,7 @@ function generateRealisticDelivery(
 export async function simulateMatchDelivery(
   matchId: string,
 ): Promise<RecordedBallOutcome> {
-  if (matchId === DEMO_MATCH_ID) {
-    await ensureDemoMatch();
-  }
-  const match = await getMatchDetailById(matchId);
+  const match = await getMatchSimulationState(matchId);
   if (!match) {
     throw new NotFoundError(`Match "${matchId}" was not found`);
   }

@@ -3,9 +3,17 @@ import os from 'node:os';
 import { Redis } from 'ioredis';
 import type { ServerWsMessage } from '@krikbuzz/shared';
 import { config } from '../../config/env.js';
-import { RedisRealtimeBus } from './redisBus.js';
+import {
+  type CacheInvalidationPayload,
+  type RedisPubClient,
+  RedisRealtimeBus,
+} from './redisBus.js';
 
-export { RedisRealtimeBus } from './redisBus.js';
+export {
+  type CacheInvalidationPayload,
+  type RedisPubClient,
+  RedisRealtimeBus,
+} from './redisBus.js';
 
 /**
  * Abstraction for match-room event pub/sub so a Redis Pub/Sub adapter can be
@@ -68,6 +76,47 @@ function resolveInstanceId(override?: string): string {
 }
 
 let activeBus: RealtimeBus = new InMemoryRealtimeBus();
+let unsubscribeBusCacheInvalidation: (() => void) | null = null;
+const cacheInvalidationListeners = new Set<
+  (payload: CacheInvalidationPayload) => void
+>();
+
+function attachBusCacheInvalidation(bus: RealtimeBus): void {
+  unsubscribeBusCacheInvalidation?.();
+  unsubscribeBusCacheInvalidation = null;
+  if (bus instanceof RedisRealtimeBus) {
+    unsubscribeBusCacheInvalidation = bus.onCacheInvalidation((payload) => {
+      for (const listener of cacheInvalidationListeners) {
+        try {
+          listener(payload);
+        } catch {
+          // Ignore listener errors
+        }
+      }
+    });
+  }
+}
+
+export function getRedisCacheClient(): RedisPubClient | null {
+  return activeBus instanceof RedisRealtimeBus ? activeBus.getCacheClient() : null;
+}
+
+export function subscribeCacheInvalidation(
+  listener: (payload: CacheInvalidationPayload) => void,
+): () => void {
+  cacheInvalidationListeners.add(listener);
+  return () => {
+    cacheInvalidationListeners.delete(listener);
+  };
+}
+
+export async function publishCacheInvalidation(
+  payload: Omit<CacheInvalidationPayload, 'originInstanceId'>,
+): Promise<void> {
+  if (activeBus instanceof RedisRealtimeBus) {
+    await activeBus.publishCacheInvalidation(payload);
+  }
+}
 let busStatus: RealtimeBusStatus = {
   mode: 'in-memory',
   redisConfigured: Boolean(config.REDIS_URL),
@@ -89,6 +138,7 @@ export function getRealtimeBusStatus(): RealtimeBusStatus {
 
 export function setRealtimeBusForScaling(bus: RealtimeBus): void {
   activeBus = bus;
+  attachBusCacheInvalidation(bus);
   if (bus instanceof RedisRealtimeBus) {
     busStatus = {
       mode: 'redis',
@@ -137,6 +187,7 @@ export async function initializeRealtimeBus(
   if (!redisUrl) {
     await activeBus.close().catch(() => undefined);
     activeBus = new InMemoryRealtimeBus();
+    attachBusCacheInvalidation(activeBus);
     const warning =
       'REDIS_URL is not configured; using single-instance InMemoryRealtimeBus. Multi-instance WebSocket scaling is unavailable.';
     logger.warn(`[krikbuzz-realtime] ${warning} (instance=${instanceId})`);
@@ -197,6 +248,7 @@ export async function initializeRealtimeBus(
 
     await activeBus.close().catch(() => undefined);
     activeBus = redisBus;
+    attachBusCacheInvalidation(redisBus);
     busStatus = {
       mode: 'redis',
       redisConfigured: true,
@@ -215,6 +267,7 @@ export async function initializeRealtimeBus(
 
     await activeBus.close().catch(() => undefined);
     activeBus = new InMemoryRealtimeBus();
+    attachBusCacheInvalidation(activeBus);
 
     const reason = error instanceof Error ? error.message : String(error);
     const warning = `Redis unavailable (${reason}); falling back to single-instance InMemoryRealtimeBus. Multi-instance WebSocket scaling is unavailable.`;
@@ -245,6 +298,8 @@ export async function tryAcquireDemoSimulatorLease(
 }
 
 export async function shutdownRealtimeBus(): Promise<void> {
+  unsubscribeBusCacheInvalidation?.();
+  unsubscribeBusCacheInvalidation = null;
   await activeBus.close().catch(() => undefined);
   activeBus = new InMemoryRealtimeBus();
   busStatus = {

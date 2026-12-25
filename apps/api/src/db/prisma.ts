@@ -1,12 +1,45 @@
 import { PrismaClient } from '@prisma/client';
+import { recordDbQueryTiming } from '../utils/perfContext.js';
 
-export const prisma = new PrismaClient({
+type TestResetListener = () => void;
+const testResetListeners = new Set<TestResetListener>();
+
+export function registerPrismaTestResetListener(listener: TestResetListener): void {
+  testResetListeners.add(listener);
+}
+
+const basePrisma = new PrismaClient({
   log:
     process.env.NODE_ENV === 'development'
       ? ['warn', 'error']
       : process.env.NODE_ENV === 'test'
         ? []
         : ['error'],
+});
+
+export const prisma = basePrisma.$extends({
+  query: {
+    $allModels: {
+      async $allOperations({ model, operation, args, query }) {
+        const startedAt = process.hrtime.bigint();
+        try {
+          return await query(args);
+        } finally {
+          const durationMs =
+            Number(process.hrtime.bigint() - startedAt) / 1e6;
+          recordDbQueryTiming(model ?? 'unknown', operation, durationMs);
+          if (
+            process.env.NODE_ENV === 'test' &&
+            (operation === 'deleteMany' || operation === 'delete')
+          ) {
+            for (const listener of testResetListeners) {
+              listener();
+            }
+          }
+        }
+      },
+    },
+  },
 });
 
 let sqliteConfiguredPromise: Promise<void> | null = null;

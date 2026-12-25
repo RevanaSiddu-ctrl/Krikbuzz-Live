@@ -7,6 +7,11 @@ import type {
 } from '@krikbuzz/shared';
 import { prisma } from '../../db/prisma.js';
 import {
+  cacheKeyLeaderboard,
+  getCachedLeaderboard,
+  invalidateCacheKeys,
+} from '../../utils/cache.js';
+import {
   BadRequestError,
   ConflictError,
   NotFoundError,
@@ -129,6 +134,7 @@ export async function submitPrediction(
         },
       });
 
+      await invalidateCacheKeys([cacheKeyLeaderboard(match.id)]);
       return toPredictionDto(created);
     } catch (err) {
       if (
@@ -200,19 +206,31 @@ export async function scoreCompletedOverPredictions(params: {
       }
     });
   });
+
+  await invalidateCacheKeys([cacheKeyLeaderboard(params.matchId)]);
 }
 
 export async function getMatchLeaderboard(
   matchId: string,
 ): Promise<LeaderboardEntryDto[]> {
-  if (matchId === DEMO_MATCH_ID) {
-    await ensureDemoMatch();
-  }
+  return getCachedLeaderboard(matchId, () => getMatchLeaderboardFromDb(matchId));
+}
 
-  const match = await prisma.match.findUnique({
+async function getMatchLeaderboardFromDb(
+  matchId: string,
+): Promise<LeaderboardEntryDto[]> {
+  let match = await prisma.match.findUnique({
     where: { id: matchId },
     select: { id: true, currentCycle: true },
   });
+
+  if (!match && matchId === DEMO_MATCH_ID) {
+    await ensureDemoMatch();
+    match = await prisma.match.findUnique({
+      where: { id: matchId },
+      select: { id: true, currentCycle: true },
+    });
+  }
 
   if (!match) {
     throw new NotFoundError(`Match '${matchId}' not found`);
@@ -223,9 +241,11 @@ export async function getMatchLeaderboard(
       matchId: match.id,
       cycle: match.currentCycle,
     },
-    include: {
+    select: {
+      userId: true,
+      pointsAwarded: true,
       user: {
-        select: { id: true, name: true },
+        select: { name: true },
       },
     },
   });
