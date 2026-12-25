@@ -443,6 +443,103 @@ describe('M2 Live Feed, Cricket Scoring Engine & Match API', () => {
     });
   });
 
+  it('keeps chat persistent on archived highlight matches and removes oldest match chat when pruned like a queue', async () => {
+    const fanUser = await prisma.user.create({
+      data: {
+        email: 'queue.chat.fan@example.com',
+        name: 'Queue Chat Fan',
+        passwordHash: await hashPassword('FanPass!2026'),
+        emailVerified: true,
+        role: 'fan',
+      },
+    });
+
+    const playAndCompleteDemoCycle = async (cycleTag: string) => {
+      await request(app).get('/api/matches');
+      await prisma.match.update({
+        where: { id: 'demo' },
+        data: { oversLimit: 1 },
+      });
+      await prisma.chatMessage.create({
+        data: {
+          matchId: 'demo',
+          userId: fanUser.id,
+          content: `Highlight chat message ${cycleTag}`,
+        },
+      });
+      for (let i = 0; i < 8; i++) {
+        const res = await recordBall('demo', {
+          batter: 'Batter One',
+          nonStriker: 'Batter Two',
+          bowler: 'Bowler One',
+          runsOffBat: 1,
+          extraType: 'none',
+          extraRuns: 0,
+          isWicket: false,
+        });
+        if (res.inningsCompleted) break;
+      }
+      for (let i = 0; i < 8; i++) {
+        const res = await recordBall('demo', {
+          batter: 'Chaser One',
+          nonStriker: 'Chaser Two',
+          bowler: 'Bowler Two',
+          runsOffBat: 6,
+          extraType: 'none',
+          extraRuns: 0,
+          isWicket: false,
+        });
+        if (res.matchCompleted) break;
+      }
+      await recordBall(
+        'demo',
+        {
+          batter: 'Next Batter',
+          nonStriker: 'Next Partner',
+          bowler: 'Next Bowler',
+          runsOffBat: 1,
+          extraType: 'none',
+          extraRuns: 0,
+          isWicket: false,
+        },
+        { loopOnComplete: true },
+      );
+    };
+
+    // Complete 4 cycles so c1, c2, c3, c4 are archived -> queue keeps c2, c3, c4 and evicts c1
+    await playAndCompleteDemoCycle('c1');
+    await playAndCompleteDemoCycle('c2');
+    await playAndCompleteDemoCycle('c3');
+    await playAndCompleteDemoCycle('c4');
+
+    const c2Chat = await request(app).get('/api/matches/demo-history-c2/chat');
+    const c3Chat = await request(app).get('/api/matches/demo-history-c3/chat');
+    const c4Chat = await request(app).get('/api/matches/demo-history-c4/chat');
+    expect(c2Chat.status).toBe(200);
+    expect(c2Chat.body.messages.map((m: { content: string }) => m.content)).toEqual([
+      'Highlight chat message c2',
+    ]);
+    expect(c3Chat.body.messages.map((m: { content: string }) => m.content)).toEqual([
+      'Highlight chat message c3',
+    ]);
+    expect(c4Chat.body.messages.map((m: { content: string }) => m.content)).toEqual([
+      'Highlight chat message c4',
+    ]);
+
+    // Oldest archived match c1 was popped from queue along with all of its chat records
+    const c1Match = await prisma.match.findUnique({ where: { id: 'demo-history-c1' } });
+    const c1ChatRows = await prisma.chatMessage.findMany({
+      where: { matchId: 'demo-history-c1' },
+    });
+    expect(c1Match).toBeNull();
+    expect(c1ChatRows).toHaveLength(0);
+
+    // Current live demo match (cycle 5) begins with an empty chat room
+    const liveDemoChat = await request(app).get('/api/matches/demo/chat');
+    expect(liveDemoChat.status).toBe(200);
+    expect(liveDemoChat.body.messages).toHaveLength(0);
+  }, 30_000);
+
   it('paginates large match catalogs via limit, offset, and search without full-table rendering', async () => {
     for (let i = 1; i <= 12; i++) {
       await createMatchRecord({

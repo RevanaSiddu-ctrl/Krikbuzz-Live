@@ -559,6 +559,103 @@ describe('M1 Authentication, Google OAuth, Email Verification, Password Reset & 
         .set('Authorization', `Bearer ${loginRes.body.token}`);
       expect(adminRes.status).toBe(200);
       expect(adminRes.body.scope).toBe('admin');
+
+      const simRes = await request(app)
+        .post('/api/matches/demo/simulate')
+        .set('Authorization', `Bearer ${loginRes.body.token}`);
+      expect(simRes.status).toBe(201);
+      expect(simRes.body.ball?.seq).toBeGreaterThanOrEqual(1);
+    });
+
+    it('preserves admin role when an existing admin signs in via Google OAuth (both linked and passwordless admin)', async () => {
+      // 1. Existing password-provisioned admin links Google account on first Google login
+      const passwordHash = await hashPassword('AdminPass!2026');
+      await upsertAdminUser({
+        email: 'director@gmail.com',
+        name: 'Series Director',
+        passwordHash,
+      });
+
+      setGoogleVerifierForTesting(async () => ({
+        googleId: 'google-admin-director-1',
+        email: 'director@gmail.com',
+        name: 'Series Director',
+      }));
+
+      const firstGoogleLogin = await request(app).post('/api/auth/google').send({
+        idToken: 'director-google-token',
+      });
+      expect(firstGoogleLogin.status).toBe(200);
+      expect(firstGoogleLogin.body.user.role).toBe('admin');
+
+      // Repeat Google login also preserves admin role
+      const secondGoogleLogin = await request(app).post('/api/auth/google').send({
+        idToken: 'director-google-token',
+      });
+      expect(secondGoogleLogin.status).toBe(200);
+      expect(secondGoogleLogin.body.user.role).toBe('admin');
+
+      // Email/password login continues working for the same account
+      const passwordLogin = await request(app).post('/api/auth/login').send({
+        email: 'director@gmail.com',
+        password: 'AdminPass!2026',
+      });
+      expect(passwordLogin.status).toBe(200);
+      expect(passwordLogin.body.user.role).toBe('admin');
+
+      // Admin API endpoints succeed with Google-issued JWT
+      const adminStatusRes = await request(app)
+        .get('/api/admin/status')
+        .set('Authorization', `Bearer ${secondGoogleLogin.body.token}`);
+      expect(adminStatusRes.status).toBe(200);
+
+      const simulateRes = await request(app)
+        .post('/api/matches/demo/simulate')
+        .set('Authorization', `Bearer ${secondGoogleLogin.body.token}`);
+      expect(simulateRes.status).toBe(201);
+
+      // 2. Passwordless Google admin provisioned solely by email preserves admin on Google sign-in
+      await upsertAdminUser({
+        email: 'google.only.admin@gmail.com',
+        name: 'Google Ops Admin',
+      });
+
+      setGoogleVerifierForTesting(async () => ({
+        googleId: 'google-admin-ops-2',
+        email: 'google.only.admin@gmail.com',
+        name: 'Google Ops Admin',
+      }));
+
+      const googleOnlyAdminRes = await request(app).post('/api/auth/google').send({
+        idToken: 'ops-google-token',
+      });
+      expect(googleOnlyAdminRes.status).toBe(200);
+      expect(googleOnlyAdminRes.body.user.role).toBe('admin');
+
+      const opsAdminCheck = await request(app)
+        .get('/api/admin/status')
+        .set('Authorization', `Bearer ${googleOnlyAdminRes.body.token}`);
+      expect(opsAdminCheck.status).toBe(200);
+    });
+
+    it('blocks fan accounts (Google and email/password) from POST /api/matches/:id/simulate with HTTP 403', async () => {
+      setGoogleVerifierForTesting(async () => ({
+        googleId: 'google-fan-simulate-check',
+        email: 'regular.fan@gmail.com',
+        name: 'Regular Fan',
+      }));
+
+      const googleFanRes = await request(app).post('/api/auth/google').send({
+        idToken: 'fan-simulate-token',
+      });
+      expect(googleFanRes.status).toBe(200);
+      expect(googleFanRes.body.user.role).toBe('fan');
+
+      const simulateAttempt = await request(app)
+        .post('/api/matches/demo/simulate')
+        .set('Authorization', `Bearer ${googleFanRes.body.token}`);
+      expect(simulateAttempt.status).toBe(403);
+      expect(simulateAttempt.body.error?.code).toBe('FORBIDDEN');
     });
   });
 });

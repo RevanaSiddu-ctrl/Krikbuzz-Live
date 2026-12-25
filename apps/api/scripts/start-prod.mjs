@@ -46,8 +46,8 @@ if (isPostgres) {
 const seedScript = path.join(apiRoot, 'dist/db/seedAdmin.js');
 if (
   fs.existsSync(seedScript) &&
-  process.env.ADMIN_BOOTSTRAP_EMAIL &&
-  process.env.ADMIN_BOOTSTRAP_PASSWORD
+  ((process.env.ADMIN_BOOTSTRAP_EMAIL && process.env.ADMIN_BOOTSTRAP_PASSWORD) ||
+    process.env.ADMIN_BOOTSTRAP_GOOGLE_EMAILS)
 ) {
   console.log('[krikbuzz-prod] Ensuring bootstrap admin account...');
   const seedResult = spawnSync(process.execPath, [seedScript], {

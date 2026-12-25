@@ -578,13 +578,13 @@ function buildDeterministicGroundedAnswer(params: {
 
     const statusNote =
       overStat.legalBalls < 6 ? ` (${overStat.legalBalls}/6 legal balls bowled)` : '';
-    return `Verified match statistics: In Innings ${targetInningsNum} Over ${requestedOver}, ${overStat.runs} run${overStat.runs === 1 ? '' : 's'} were scored with ${overStat.wickets} wicket${overStat.wickets === 1 ? '' : 's'}${statusNote} (bowled by ${overStat.bowlers.join(', ')}).`;
+    return `In Innings ${targetInningsNum}, Over ${requestedOver}, ${overStat.runs} run${overStat.runs === 1 ? '' : 's'} were scored with ${overStat.wickets} wicket${overStat.wickets === 1 ? '' : 's'}${statusNote} (bowled by ${overStat.bowlers.join(', ')}).`;
   }
 
   // If a specific innings was requested without a specific over
   if (requestedInnings !== null) {
     const targetInn = params.allInnings.find((i) => i.inningsNumber === requestedInnings)!;
-    return `Verified match statistics: Innings ${targetInn.inningsNumber} (${targetInn.battingTeam}): ${targetInn.totalRuns}/${targetInn.wickets} in ${targetInn.overs}/${params.oversLimit} overs (RR ${targetInn.runRate}).`;
+    return `In Innings ${targetInn.inningsNumber}, ${targetInn.battingTeam} scored ${targetInn.totalRuns}/${targetInn.wickets} in ${targetInn.overs}/${params.oversLimit} overs (RR ${targetInn.runRate}).`;
   }
 
   if (q.includes('top scorer') || q.includes('highest run') || q.includes('most runs')) {
@@ -592,7 +592,7 @@ function buildDeterministicGroundedAnswer(params: {
     if (!top) {
       return 'I cannot answer that question because no batting records are available yet.';
     }
-    return `Verified match statistics: ${top.name} is the top scorer with ${top.runs} runs off ${top.balls} balls (${top.fours} fours, ${top.sixes} sixes).`;
+    return `${top.name} is the top scorer with ${top.runs} runs off ${top.balls} balls (${top.fours} fours, ${top.sixes} sixes).`;
   }
 
   if (
@@ -605,7 +605,7 @@ function buildDeterministicGroundedAnswer(params: {
     if (!best) {
       return 'I cannot answer that question because no bowling figures are recorded yet.';
     }
-    return `Verified match statistics: ${best.name} has the best bowling figures with ${best.wickets} wicket${best.wickets === 1 ? '' : 's'} for ${best.runsConceded} runs in ${best.overs} overs (economy ${best.economy}).`;
+    return `${best.name} has the best bowling figures with ${best.wickets} wicket${best.wickets === 1 ? '' : 's'} for ${best.runsConceded} runs in ${best.overs} overs (economy ${best.economy}).`;
   }
 
   if (q.includes('last ball') || q.includes('latest ball') || q.includes('previous ball')) {
@@ -613,7 +613,7 @@ function buildDeterministicGroundedAnswer(params: {
     if (!latest) {
       return 'I cannot answer that question because no deliveries have been recorded yet.';
     }
-    return `Verified match statistics: Latest delivery (${latest.overDisplay}, Innings ${latest.inningsNumber}) — ${latest.bowler} to ${latest.batter}: ${latest.totalRuns} run${latest.totalRuns === 1 ? '' : 's'}${latest.isWicket ? ` and WICKET (${latest.wicketType ?? 'out'})` : ''}.`;
+    return `Latest delivery (${latest.overDisplay}, Innings ${latest.inningsNumber}): ${latest.bowler} to ${latest.batter} — ${latest.totalRuns} run${latest.totalRuns === 1 ? '' : 's'}${latest.isWicket ? ` and WICKET (${latest.wicketType ?? 'out'})` : ''}.`;
   }
 
   if (
@@ -625,17 +625,17 @@ function buildDeterministicGroundedAnswer(params: {
     }
     const maxSixes = Math.max(...params.players.batters.map((b) => b.sixes));
     if (maxSixes === 0) {
-      return 'Verified match statistics: No sixes have been hit yet in this match (0 sixes across all batters).';
+      return 'No sixes have been hit yet in this match (0 sixes across all batters).';
     }
     const leaders = params.players.batters
       .filter((b) => b.sixes === maxSixes)
       .sort((a, b) => b.runs - a.runs);
     if (leaders.length === 1) {
       const top = leaders[0]!;
-      return `Verified match statistics: ${top.name} has scored the most sixes with ${top.sixes} six${top.sixes === 1 ? '' : 'es'} (${top.runs} runs off ${top.balls} balls).`;
+      return `${top.name} has scored the most sixes with ${top.sixes} six${top.sixes === 1 ? '' : 'es'} (${top.runs} runs off ${top.balls} balls).`;
     }
     const names = leaders.map((b) => `${b.name} (${b.runs} runs)`).join(' and ');
-    return `Verified match statistics: ${names} share the most sixes with ${maxSixes} six${maxSixes === 1 ? '' : 'es'} each.`;
+    return `${names} share the most sixes with ${maxSixes} six${maxSixes === 1 ? '' : 'es'} each.`;
   }
 
   if (
@@ -647,19 +647,19 @@ function buildDeterministicGroundedAnswer(params: {
     }
     const maxFours = Math.max(...params.players.batters.map((b) => b.fours));
     if (maxFours === 0) {
-      return 'Verified match statistics: No fours have been hit yet in this match (0 fours across all batters).';
+      return 'No fours have been hit yet in this match (0 fours across all batters).';
     }
     const leaders = params.players.batters
       .filter((b) => b.fours === maxFours)
       .sort((a, b) => b.runs - a.runs);
     const names = leaders.map((b) => b.name).join(' and ');
-    return `Verified match statistics: ${names} ${leaders.length === 1 ? 'has' : 'have'} hit the most fours with ${maxFours} four${maxFours === 1 ? '' : 's'}.`;
+    return `${names} ${leaders.length === 1 ? 'has' : 'have'} hit the most fours with ${maxFours} four${maxFours === 1 ? '' : 's'}.`;
   }
 
   if (q.includes('sixes') || q.includes('fours') || q.includes('boundar')) {
     const totalFours = params.players.batters.reduce((acc, b) => acc + b.fours, 0);
     const totalSixes = params.players.batters.reduce((acc, b) => acc + b.sixes, 0);
-    return `Verified match statistics: Across stored deliveries so far, batters have hit ${totalFours} four${totalFours === 1 ? '' : 's'} and ${totalSixes} six${totalSixes === 1 ? '' : 'es'}.`;
+    return `So far in this match, batters have hit ${totalFours} four${totalFours === 1 ? '' : 's'} and ${totalSixes} six${totalSixes === 1 ? '' : 'es'}.`;
   }
 
   if (
@@ -677,7 +677,7 @@ function buildDeterministicGroundedAnswer(params: {
     const summary = activeBatters
       .map((b) => `${b.name} ${b.runs} (${b.balls})`)
       .join(' and ');
-    return `Verified match statistics: Currently batting for ${inn.battingTeam} (Innings ${inn.inningsNumber}) — ${summary}.`;
+    return `Currently batting for ${inn.battingTeam} (Innings ${inn.inningsNumber}): ${summary}.`;
   }
 
   if (
@@ -694,7 +694,7 @@ function buildDeterministicGroundedAnswer(params: {
     const figures = bowlerCard
       ? `${bowlerCard.wickets}/${bowlerCard.runsConceded} in ${bowlerCard.overs} overs`
       : 'no figures recorded yet';
-    return `Verified match statistics: ${latestBall.bowler} is currently bowling for ${inn.bowlingTeam} (${figures}).`;
+    return `${latestBall.bowler} is currently bowling for ${inn.bowlingTeam} (${figures}).`;
   }
 
   if (/\b(?:previous|last)\s+over\b/i.test(q)) {
@@ -710,16 +710,16 @@ function buildDeterministicGroundedAnswer(params: {
     if (!prevStat) {
       return `I cannot answer that question because data for Over ${lastCompletedOver} is unavailable in stored match records.`;
     }
-    return `Verified match statistics: In the previous completed over (Innings ${targetInn.inningsNumber}, Over ${lastCompletedOver}), ${prevStat.runs} run${prevStat.runs === 1 ? '' : 's'} were scored with ${prevStat.wickets} wicket${prevStat.wickets === 1 ? '' : 's'} (bowled by ${prevStat.bowlers.join(', ')}).`;
+    return `In the previous completed over (Innings ${targetInn.inningsNumber}, Over ${lastCompletedOver}), ${prevStat.runs} run${prevStat.runs === 1 ? '' : 's'} were scored with ${prevStat.wickets} wicket${prevStat.wickets === 1 ? '' : 's'} (bowled by ${prevStat.bowlers.join(', ')}).`;
   }
 
   if (q.includes('extra')) {
-    return `Verified match statistics: Innings ${inn.inningsNumber} (${inn.battingTeam}) has ${inn.extras.total} extras (${inn.extras.wides} wides, ${inn.extras.noBalls} no-balls, ${inn.extras.byes} byes, ${inn.extras.legByes} leg-byes).`;
+    return `Innings ${inn.inningsNumber} (${inn.battingTeam}) has ${inn.extras.total} extras (${inn.extras.wides} wides, ${inn.extras.noBalls} no-balls, ${inn.extras.byes} byes, ${inn.extras.legByes} leg-byes).`;
   }
 
   if (q.includes('who won') || q.includes('winner') || q.includes('result')) {
     if (params.resultText) {
-      return `Verified match statistics: ${params.resultText}.`;
+      return `${params.resultText}.`;
     }
     return `I cannot determine a winner yet because the match is still ${params.status} (Innings ${inn.inningsNumber}: ${inn.battingTeam} ${inn.totalRuns}/${inn.wickets} in ${inn.overs}/${params.oversLimit} overs).`;
   }
@@ -731,9 +731,9 @@ function buildDeterministicGroundedAnswer(params: {
         (i) => i.battingTeam.toLowerCase() === team.toLowerCase(),
       );
       if (!teamInn || (teamInn.legalBalls === 0 && teamInn.totalRuns === 0)) {
-        return `Verified match statistics: ${team} has not started batting yet in this match (currently Innings ${inn.inningsNumber}: ${inn.battingTeam} ${inn.totalRuns}/${inn.wickets}).`;
+        return `${team} has not started batting yet in this match (currently Innings ${inn.inningsNumber}: ${inn.battingTeam} ${inn.totalRuns}/${inn.wickets}).`;
       }
-      return `Verified match statistics: Innings ${teamInn.inningsNumber} (${teamInn.battingTeam}): ${teamInn.totalRuns}/${teamInn.wickets} in ${teamInn.overs}/${params.oversLimit} overs (RR ${teamInn.runRate}).`;
+      return `Innings ${teamInn.inningsNumber} (${teamInn.battingTeam}): ${teamInn.totalRuns}/${teamInn.wickets} in ${teamInn.overs}/${params.oversLimit} overs (RR ${teamInn.runRate}).`;
     }
   }
 
@@ -752,17 +752,17 @@ function buildDeterministicGroundedAnswer(params: {
       (i) =>
         `Innings ${i.inningsNumber} (${i.battingTeam}): ${i.totalRuns}/${i.wickets} in ${i.overs}/${params.oversLimit} overs (RR ${i.runRate})`,
     );
-    return `Verified match statistics: ${summaryParts.join('; ')}.${params.resultText ? ` Result: ${params.resultText}.` : ''}`;
+    return `${summaryParts.join('; ')}.${params.resultText ? ` Result: ${params.resultText}.` : ''}`;
   }
 
   if (q.includes('wicket')) {
-    return `Verified match statistics: Innings ${inn.inningsNumber} (${inn.battingTeam}) currently has ${inn.wickets} wicket${inn.wickets === 1 ? '' : 's'} down at ${inn.totalRuns}/${inn.wickets} in ${inn.overs} overs.`;
+    return `Innings ${inn.inningsNumber} (${inn.battingTeam}) currently has ${inn.wickets} wicket${inn.wickets === 1 ? '' : 's'} down at ${inn.totalRuns}/${inn.wickets} in ${inn.overs} overs.`;
   }
 
   if (q.includes('over') || q.includes('run rate')) {
     const completedOvers = Math.floor(inn.legalBalls / 6);
     const activeOverNumber = completedOvers + 1;
-    return `Verified match statistics: Innings ${inn.inningsNumber} (${inn.battingTeam}) has ${completedOvers} completed over${completedOvers === 1 ? '' : 's'} (${inn.overs}/${params.oversLimit} overs, currently in over ${activeOverNumber}) with a run rate of ${inn.runRate}.`;
+    return `Innings ${inn.inningsNumber} (${inn.battingTeam}) has ${completedOvers} completed over${completedOvers === 1 ? '' : 's'} (${inn.overs}/${params.oversLimit} overs, currently in over ${activeOverNumber}) with a run rate of ${inn.runRate}.`;
   }
 
   // Specific known player lookup (full name or unique last name >= 4 chars)
@@ -778,7 +778,7 @@ function buildDeterministicGroundedAnswer(params: {
       const bowlText = bw
         ? ` and bowled ${bw.overs} overs for ${bw.wickets}/${bw.runsConceded}`
         : '';
-      return `Verified match statistics: ${batText}${bowlText}.`;
+      return `${batText}${bowlText}.`;
     }
   }
   for (const bw of params.players.bowlers) {
@@ -788,7 +788,7 @@ function buildDeterministicGroundedAnswer(params: {
       q.includes(lowerName) ||
       (lastName.length >= 4 && new RegExp(`\\b${lastName}\\b`, 'i').test(q))
     ) {
-      return `Verified match statistics: ${bw.name} has bowled ${bw.overs} overs, conceding ${bw.runsConceded} runs and taking ${bw.wickets} wicket${bw.wickets === 1 ? '' : 's'}.`;
+      return `${bw.name} has bowled ${bw.overs} overs, conceding ${bw.runsConceded} runs and taking ${bw.wickets} wicket${bw.wickets === 1 ? '' : 's'}.`;
     }
   }
 
@@ -803,7 +803,7 @@ function buildDeterministicGroundedAnswer(params: {
 
   const top = findTopScorer(params.players.batters);
   const best = findBestBowler(params.players.bowlers);
-  return `Verified match statistics: ${inn.battingTeam} is ${inn.totalRuns}/${inn.wickets} in ${inn.overs}/${params.oversLimit} overs (RR ${inn.runRate}).${top ? ` Top scorer: ${top.name} (${top.runs} runs).` : ''}${best ? ` Best bowler: ${best.name} (${best.wickets}/${best.runsConceded}).` : ''}`;
+  return `${inn.battingTeam} is ${inn.totalRuns}/${inn.wickets} in ${inn.overs}/${params.oversLimit} overs (RR ${inn.runRate}).${top ? ` Top scorer: ${top.name} (${top.runs} runs).` : ''}${best ? ` Best bowler: ${best.name} (${best.wickets}/${best.runsConceded}).` : ''}`;
 }
 
 const defaultAskAiResponder: AskMatchAiResponder = async ({
@@ -813,8 +813,8 @@ const defaultAskAiResponder: AskMatchAiResponder = async ({
   const aiClient = getAiClient();
   return aiClient.generateText({
     systemInstruction:
-      'You are Krikbuzz Match Assistant. Answer ONLY using the provided verified JSON match statistics. Never invent numbers, overs, players, teams, or events. Prefix factual statements with "Verified match statistics:" and clearly separate any interpretation if included. If the question asks for a team, over, innings, player, or topic not present in the JSON, explicitly state that the information is unavailable in the stored match records.',
-    userPrompt: `Verified match JSON:\n${factsJson}\n\nUser question: ${question}`,
+      'You are Krikbuzz Match Assistant. Answer naturally and concisely like a knowledgeable cricket broadcaster, using ONLY the provided JSON match facts. Never invent numbers, overs, players, teams, or events, and do not add robotic labels like "Verified match statistics:". If the question asks for a team, over, innings, player, or topic not present in the JSON, clearly state that the information is unavailable.',
+    userPrompt: `Match JSON facts:\n${factsJson}\n\nUser question: ${question}`,
     timeoutMs: 4000,
     temperature: 0,
     maxOutputTokens: 200,
@@ -900,7 +900,7 @@ export async function askMatchQuestion(
   // Never pass refusals or missing-data answers to the LLM
   if (
     deterministicAnswer.startsWith('I cannot ') ||
-    deterministicAnswer.startsWith('Verified match statistics: No records')
+    deterministicAnswer.startsWith('No records')
   ) {
     return deterministicAnswer;
   }
@@ -951,7 +951,10 @@ export async function askMatchQuestion(
       question: trimmed,
       factsJson: JSON.stringify(snapshot),
     });
-    const cleaned = aiAnswer.replace(/\s+/g, ' ').trim();
+    const cleaned = aiAnswer
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/^verified match statistics:\s*/i, '');
     if (
       cleaned &&
       isResponseGroundedInSnapshot(cleaned, allowedNumbers, knownNames)

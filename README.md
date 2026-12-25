@@ -9,11 +9,60 @@ A production-quality, real-time cricket match centre built iteratively across st
 
 ---
 
-## Architecture Overview
-- **`apps/api`**: Node.js 20 + TypeScript + Express REST API + `ws` WebSocket server + Prisma ORM (SQLite local dev, PostgreSQL-compatible schema) + 2.5s looping `demo` ball simulator.
-- **`apps/web`**: Mobile-first React + Vite + Tailwind CSS cricket broadcast interface (Auth/RBAC gating, dynamic `/matches`, live `/matches/:matchId` scoreboard, innings switcher, ball-by-ball feed, Predictions + Leaderboard, AI-moderated Fan Chat, grounded Ask the Match, and `/admin` scoring console).
+## Architecture Overview & Project Structure
+- **`apps/api`**: Node.js 20 + TypeScript + Express REST API + `ws` WebSocket server + Prisma ORM (SQLite local dev, Neon/PostgreSQL production schema) + Upstash/Redis Pub/Sub adapter + 2.5s looping `demo` ball simulator.
+- **`apps/web`**: Mobile-first React 18 + Vite 6 + Tailwind CSS cricket broadcast interface (Auth/RBAC gating, dynamic `/matches`, live `/matches/:matchId` scoreboard, innings switcher, modular match panels, PWA offline IndexedDB scorecard, Web Push alerts, Voice Ask the Match, and `/admin` scoring console).
 - **`packages/shared`**: Shared Zod validation schemas, REST DTOs, live scorecard derivation (`deriveInningsScorecard`), and WebSocket event contracts.
-- **`docs/krikbuzz-live.postman_collection.json`**: Ready-to-import Postman collection for all M1–M6 endpoints.
+- **`docs/`**: Technical architecture notes ([ARCHITECTURE.md](./docs/ARCHITECTURE.md)) and Postman collection ([krikbuzz-live.postman_collection.json](./docs/krikbuzz-live.postman_collection.json)).
+
+```text
+krikbuzz-live/
+├── apps/
+│   ├── api/
+│   │   ├── prisma/
+│   │   │   ├── schema.prisma                # SQLite schema (local dev & fast automated tests)
+│   │   │   ├── schema.postgresql.prisma     # PostgreSQL schema (Neon / Docker / Render prod)
+│   │   │   └── migrations/                  # SQLite migration history
+│   │   ├── scripts/
+│   │   │   ├── run-prisma.mjs               # Auto-selects SQLite vs PostgreSQL schema by DATABASE_URL
+│   │   │   ├── start-prod.mjs               # Production startup: syncs PG schema, seeds admin, boots API
+│   │   │   └── load-test/                   # 50-client concurrent load & stress scripts
+│   │   └── src/
+│   │       ├── config/env.ts                # Zod-validated runtime env loader
+│   │       ├── db/                          # Prisma singleton & idempotent admin bootstrap
+│   │       ├── middleware/                  # JWT auth, RBAC authorizeRole, Zod body validator, error handler
+│   │       ├── services/                    # AI client (Ollama/Gemini), moderation, Google OIDC, Resend email
+│   │       ├── utils/                       # Argon2id password, HS256 JWT, CSPRNG tokens, AppError hierarchy
+│   │       ├── modules/
+│   │       │   ├── auth/                    # Signup, login, Google OAuth, email verify, password reset
+│   │       │   ├── admin/                   # Admin status check route
+│   │       │   ├── matches/                 # Match CRUD, ball engine, scorecard derivation, fixtures
+│   │       │   ├── realtime/                # WS hub (/ws), Redis Pub/Sub (redisBus), 2.5s demo simulator
+│   │       │   ├── predictions/             # Over bucket predictions (0-5/6-10/11+), auto-scoring, leaderboard
+│   │       │   ├── chat/                    # Match chat rooms, 5/10s user rate limiter, AI moderation
+│   │       │   ├── ai/                      # Async ball commentary worker + grounded Ask the Match
+│   │       │   └── notifications/           # VAPID Web Push subscriptions, preferences, deduplicated alerts
+│   │       ├── app.ts                       # Express app composition, CORS, Helmet, routers
+│   │       └── index.ts                     # HTTP + WS server lifecycle, Redis bus init, simulator leader lock
+│   └── web/
+│       ├── public/                          # PWA manifest.webmanifest, Service Worker (sw.js), icons
+│       └── src/
+│           ├── components/
+│           │   ├── match/                   # Modular Match Centre panels (Feed, Predictions, Ask AI, Chat, helpers)
+│           │   ├── Navbar.tsx, MatchCard.tsx, RequireAuth.tsx, GoogleAuthButton.tsx, WicketAlertsControl.tsx
+│           ├── context/AuthContext.tsx      # Persistent JWT session & role state
+│           ├── lib/                         # api.ts, ws.ts, push.ts, pwa.ts, voice.ts, offlineScorecardDb.ts
+│           └── pages/                       # Auth pages, MatchesPage, MatchDetailPage, AccountPage, AdminPage
+├── packages/
+│   └── shared/src/                          # cricket.ts (deriveInningsScorecard), index.ts (Zod schemas & DTOs)
+├── docs/                                    # ARCHITECTURE.md & Postman collection
+├── docker-compose.yml                       # Local Postgres 16 + Redis 7 for multi-instance verification
+├── render.yaml                              # Render Free backend Blueprint configuration
+├── vercel.json                              # Vercel Hobby SPA build, rewrites & COOP headers
+├── neon.ts                                  # Neon branch configuration
+├── .env.example                             # Safe non-secret environment template
+└── .gitignore                               # Ignores .env, .env.* (except .env.example), .neon, .vercel, *.db
+```
 
 ---
 
@@ -151,6 +200,23 @@ PORT=4001 INSTANCE_ID=api-2 pnpm --filter @krikbuzz/api dev
 1. Connect WebSocket Client A to `ws://localhost:4000/ws?matchId=demo&since=0` and Client B to `ws://localhost:4001/ws?matchId=demo&since=0` (using `wscat`, Postman, or browser DevTools).
 2. Confirm both clients receive every new `ball` event once with matching strictly increasing `seq` values (`[krikbuzz-realtime] Redis Pub/Sub active` appears in both API logs).
 3. Disconnect Client B, wait 10 seconds while deliveries accumulate in PostgreSQL, then reconnect Client B to `ws://localhost:4001/ws?matchId=demo&since=<lastSeq>` — missed balls replay from PostgreSQL before `replay_complete` switches cleanly to live Redis frames.
+
+---
+
+## Production Deployment & Security Architecture
+
+- **Frontend (Vercel Hobby):** Built via [vercel.json](file:///C:/Users/ADMIN/OneDrive/Desktop/krikbuzz-live/vercel.json) (`pnpm --filter @krikbuzz/shared build && pnpm --filter @krikbuzz/web build`, output `apps/web/dist`), configured with `VITE_API_BASE_URL`, `VITE_WS_BASE_URL`, and `VITE_GOOGLE_CLIENT_ID`, SPA rewrites, `Cross-Origin-Opener-Policy: same-origin-allow-popups`, and `no-cache` headers on `/sw.js`.
+- **Backend (Render Free):** Built via [render.yaml](file:///C:/Users/ADMIN/OneDrive/Desktop/krikbuzz-live/render.yaml) (`npm install -g pnpm@10.33.4`, `@krikbuzz/shared` build, `db:generate:pg`, `@krikbuzz/api` build) and started via [start-prod.mjs](file:///C:/Users/ADMIN/OneDrive/Desktop/krikbuzz-live/apps/api/scripts/start-prod.mjs) which syncs PostgreSQL schema and runs idempotent admin seeding before launching `dist/index.js`.
+- **Database & Redis:** Neon PostgreSQL (`DATABASE_URL` with `postgresql://...sslmode=require`) + Upstash TLS Redis (`REDIS_URL` with `rediss://...`).
+- **AI & Secrets Hygiene:** All secrets (`DATABASE_URL`, `REDIS_URL`, `JWT_SECRET`, `GEMINI_API_KEY`, `VAPID_PRIVATE_KEY`, `RESEND_API_KEY`, `ADMIN_BOOTSTRAP_PASSWORD`) stay strictly in `.env` / `.env.production` (ignored by [.gitignore](file:///C:/Users/ADMIN/OneDrive/Desktop/krikbuzz-live/.gitignore)) and cloud environment dashboards; Gemini, Resend, and VAPID private keys are never sent to `apps/web`.
+
+---
+
+## AI Walkthrough Key Engineering Notes
+
+1. **Zero-Gap / Zero-Duplicate Reconnect Replay (`wsServer.ts`):** When a client connects with `/ws?matchId=<id>&since=<seq>`, the server subscribes to `RealtimeBus` *before* querying `getMatchBallsSince(matchId, sinceSeq)`, buffers incoming live deliveries in `pendingLiveQueue`, replays DB balls in ascending `seq`, drains & stably sorts `pendingLiveQueue` while deduplicating `seq <= lastSentSeq`, and emits `replay_complete` before entering live mode.
+2. **Grounded AI Guardrails (`askMatch.service.ts` & `commentary.service.ts`):** `askMatch.service.ts` strips prompt injections/SQL attempts, computes all team/player statistics deterministically from Prisma + `deriveInningsScorecard`, refuses unknown players or off-match topics before LLM invocation, and runs `isResponseGroundedInSnapshot` to reject hallucinated names or numbers. Background commentary uses only single-ball JSON, validates via `isCommentaryGroundedInBall`, never blocks WS broadcast, and enters a 60s deterministic fallback cooldown if Gemini returns `429`.
+3. **What Breaks First at 100,000 Fans (`docs/ARCHITECTURE.md`):** WebSocket socket memory/file descriptors & single-process event loop CPU (solved by horizontal WebSocket pods fanned out via `RedisRealtimeBus` + sticky load balancers), PostgreSQL write/read saturation on burst deliveries & reconnect storms (solved by connection poolers, read replicas for `since=<seq>` replays, and Redis-cached recent ball windows), and in-memory chat rate-limit windows / commentary queues (which should move to Redis sliding windows and distributed job queues).
 
 ---
 

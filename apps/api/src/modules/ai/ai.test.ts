@@ -282,6 +282,7 @@ describe('M6 AI Commentary & Grounded Ask the Match Assistant', () => {
       expect(topScorer.status).toBe(200);
       expect(topScorer.body.answer).toContain('Rohit Sharma');
       expect(topScorer.body.answer).toContain('10 runs');
+      expect(topScorer.body.answer).not.toMatch(/verified match statistics/i);
 
       const totalRuns = await request(app)
         .post('/api/matches/demo/ask')

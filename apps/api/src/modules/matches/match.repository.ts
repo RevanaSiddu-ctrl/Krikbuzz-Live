@@ -499,15 +499,38 @@ export async function recordDeliveryTransaction(
               }
             }
 
-            // Retain only the 3 most recent archived demo fixtures
-            const staleArchives = await tx.match.findMany({
-              where: { id: { startsWith: 'demo-history-c' } },
-              orderBy: { createdAt: 'desc' },
-              skip: 3,
-              select: { id: true },
+            // Move this finished match's fan chat messages onto the archived highlight record
+            // so its chat history remains persistent while the new live match starts clean.
+            await tx.chatMessage.updateMany({
+              where: { matchId: match.id },
+              data: { matchId: archiveId },
             });
+
+            // Retain only the 3 most recent archived fixtures in FIFO queue order;
+            // when the oldest match exits the queue, delete its chat & match records too.
+            const allArchives = await tx.match.findMany({
+              where: { id: { startsWith: 'demo-history-c' } },
+              select: { id: true, createdAt: true },
+            });
+            allArchives.sort((a, b) => {
+              const cycleA = Number.parseInt(
+                a.id.slice('demo-history-c'.length),
+                10,
+              );
+              const cycleB = Number.parseInt(
+                b.id.slice('demo-history-c'.length),
+                10,
+              );
+              if (Number.isFinite(cycleA) && Number.isFinite(cycleB) && cycleA !== cycleB) {
+                return cycleB - cycleA;
+              }
+              return b.createdAt.getTime() - a.createdAt.getTime();
+            });
+            const staleArchives = allArchives.slice(3);
             if (staleArchives.length > 0) {
               const staleIds = staleArchives.map((m) => m.id);
+              await tx.chatMessage.deleteMany({ where: { matchId: { in: staleIds } } });
+              await tx.prediction.deleteMany({ where: { matchId: { in: staleIds } } });
               await tx.ballEvent.deleteMany({ where: { matchId: { in: staleIds } } });
               await tx.innings.deleteMany({ where: { matchId: { in: staleIds } } });
               await tx.match.deleteMany({ where: { id: { in: staleIds } } });

@@ -276,6 +276,8 @@ export async function findOrLinkGoogleUser(params: {
   email: string;
   name: string;
 }): Promise<PublicUser> {
+  const normalizedEmail = params.email.trim().toLowerCase();
+
   return prisma.$transaction(async (tx) => {
     const byGoogle = await tx.user.findUnique({
       where: { googleId: params.googleId },
@@ -296,7 +298,7 @@ export async function findOrLinkGoogleUser(params: {
     }
 
     const byEmail = await tx.user.findUnique({
-      where: { email: params.email },
+      where: { email: normalizedEmail },
       select: {
         ...PUBLIC_USER_SELECT,
         emailVerified: true,
@@ -305,9 +307,8 @@ export async function findOrLinkGoogleUser(params: {
 
     if (byEmail) {
       const now = new Date();
-      // If an unverified account existed for this email, clear any unverified
-      // passwordHash and open tokens so an unverified registrant cannot hijack
-      // the Google owner's account after Google marks emailVerified = true.
+      // Preserve existing database role (e.g., admin) while linking Google OIDC.
+      // Clear any unverified passwordHash/tokens to block pre-hijacking.
       const updated = await tx.user.update({
         where: { id: byEmail.id },
         data: {
@@ -334,7 +335,7 @@ export async function findOrLinkGoogleUser(params: {
 
     const created = await tx.user.create({
       data: {
-        email: params.email,
+        email: normalizedEmail,
         name: params.name,
         googleId: params.googleId,
         passwordHash: null,
@@ -349,25 +350,46 @@ export async function findOrLinkGoogleUser(params: {
 }
 
 /**
- * Local-dev bootstrap only (invoked exclusively by CLI seedAdmin script).
+ * Protected server-side admin provisioning (invoked exclusively by CLI seedAdmin script).
+ * When passwordHash is omitted, preserves any existing password or creates a passwordless
+ * verified admin account that signs in with Google OAuth.
  */
 export async function upsertAdminUser(params: {
   email: string;
-  name: string;
-  passwordHash: string;
+  name?: string;
+  passwordHash?: string | null;
 }): Promise<PublicUser> {
-  const user = await prisma.user.upsert({
-    where: { email: params.email },
-    update: {
-      name: params.name,
-      passwordHash: params.passwordHash,
-      emailVerified: true,
-      role: 'admin',
-    },
-    create: {
-      email: params.email,
-      name: params.name,
-      passwordHash: params.passwordHash,
+  const normalizedEmail = params.email.trim().toLowerCase();
+  const existing = await prisma.user.findUnique({
+    where: { email: normalizedEmail },
+    select: { id: true, name: true },
+  });
+
+  const resolvedName =
+    params.name?.trim() ||
+    existing?.name ||
+    normalizedEmail.split('@')[0] ||
+    'Match Director';
+
+  if (existing) {
+    const user = await prisma.user.update({
+      where: { id: existing.id },
+      data: {
+        emailVerified: true,
+        role: 'admin',
+        ...(params.name?.trim() ? { name: resolvedName } : {}),
+        ...(params.passwordHash ? { passwordHash: params.passwordHash } : {}),
+      },
+      select: PUBLIC_USER_SELECT,
+    });
+    return toPublicUser(user);
+  }
+
+  const user = await prisma.user.create({
+    data: {
+      email: normalizedEmail,
+      name: resolvedName,
+      passwordHash: params.passwordHash ?? null,
       emailVerified: true,
       role: 'admin',
     },

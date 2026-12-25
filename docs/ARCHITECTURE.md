@@ -33,7 +33,7 @@
 
 ## 7. Frontend Match Centre & Product Quality
 - **Authentication-Gated Shell:** `RequireAuth` protects `/`, `/matches`, `/matches/:matchId`, `/account`, and `/admin`; expired/invalid JWTs redirect to `/login` with intended destination recovery; admin actions require server-side `authorizeRole('admin')` enforcement.
-- **Zero-Polling Live Match Centre:** `MatchDetailPage.tsx` loads initial match & ball history (`since=0`), opens `/ws?matchId=<id>&since=<lastSeq>`, deduplicates incoming `seq` events, computes scorecard state live via `@krikbuzz/shared` `deriveInningsScorecard`, switches between innings scorecards, and updates AI commentary, Fan Chat, Predictions, and Leaderboard automatically.
+- **Zero-Polling Modular Match Centre:** `MatchDetailPage.tsx` orchestrates initial match & ball history loading (`since=0`), `/ws?matchId=<id>&since=<lastSeq>` lifecycle + `lastSeqRef` replay, in-memory scorecard derivation via `@krikbuzz/shared` `deriveInningsScorecard`, and IndexedDB offline snapshots, delegating UI panels to `apps/web/src/components/match/` (`BallFeedSection.tsx`, `PredictionsSection.tsx`, `AskMatchSection.tsx`, `FanChatSidebar.tsx`, and `matchHelpers.ts`).
 - **Bundle & Fault Isolation:** Top-level `<ErrorBoundary>` catches unexpected render errors cleanly; `MatchDetailPage` and `AdminPage` are code-split via `React.lazy` alongside a `react-vendor` Vite chunk so initial payloads stay lightweight.
 
 ## 8. Bonus Capabilities: Wicket Push, PWA Offline Scorecard & Voice Ask AI (M7–M9)
