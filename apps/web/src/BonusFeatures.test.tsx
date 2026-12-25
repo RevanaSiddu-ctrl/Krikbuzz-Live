@@ -286,8 +286,14 @@ describe('M7 Push Notifications, M8 PWA Offline Scorecard & M9 Voice Ask the Mat
   });
 
   it('M7 regression: awaits activated SW, validates 65-byte P-256 applicationServerKey + userVisibleOnly, logs AbortError, and enables honest tab pop-up alerts without faking server push', async () => {
-    const sampleVapidPublicKey =
-      'BCigcTAmuHuk8EvUpx8d_hjQA8QBLBg0xmoJB7u6kpqhTtCc0Sk8jxQf26ebF0CQbcso0382GveCbYb9G7xnURU';
+    const sampleVapidPublicKey = Buffer.from([
+      0x04,
+      ...Array.from({ length: 64 }, (_, i) => (i + 1) & 0xff),
+    ])
+      .toString('base64')
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '');
     const decodedKey = urlBase64ToUint8Array(sampleVapidPublicKey);
     expect(decodedKey).toBeInstanceOf(Uint8Array);
     expect(decodedKey.byteLength).toBe(65);

@@ -210,6 +210,7 @@ describe('Krikbuzz Live Auth Gating, Roles & Automatic Live Updates', () => {
     await Promise.all([
       import('./pages/MatchDetailPage'),
       import('./pages/AdminPage'),
+      import('./pages/DevAuthTestPage'),
     ]);
   }, 20000);
 
@@ -562,7 +563,7 @@ describe('Krikbuzz Live Auth Gating, Roles & Automatic Live Updates', () => {
     renderAt('/matches');
 
     await waitFor(() => {
-      expect(screen.getByText(/Live Cricket Match Centre/i)).toBeInTheDocument();
+      expect(screen.getByText(/Live Match Centre/i)).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: /Sign out/i }));
@@ -1026,7 +1027,7 @@ describe('Krikbuzz Live Auth Gating, Roles & Automatic Live Updates', () => {
     });
   });
 
-  it('hides completed matches on /matches behind a Show previous matches toggle', async () => {
+  it('shows completed previous matches directly below live matches on /matches without a toggle', async () => {
     localStorage.setItem('krikbuzz_live_token', 'fan-jwt');
 
     vi.stubGlobal(
@@ -1066,7 +1067,6 @@ describe('Krikbuzz Live Auth Gating, Roles & Automatic Live Updates', () => {
       }),
     );
 
-    const user = userEvent.setup();
     renderAt('/matches');
 
     await waitFor(() => {
@@ -1074,23 +1074,14 @@ describe('Krikbuzz Live Auth Gating, Roles & Automatic Live Updates', () => {
       expect(screen.getByText(/India vs Australia/i)).toBeInTheDocument();
     });
 
-    // Previous completed match is collapsed by default
-    expect(
-      screen.queryByText(/England vs Pakistan — Krikbuzz Live T5/i),
-    ).not.toBeInTheDocument();
-
-    const toggleBtn = screen.getByRole('button', {
-      name: /Show previous matches \(1\)/i,
-    });
-    expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
-
-    await user.click(toggleBtn);
+    // Previous completed matches render directly below without requiring a toggle click
+    expect(screen.getByText(/Previous Matches \(1\)/i)).toBeInTheDocument();
     expect(
       screen.getByText(/England vs Pakistan — Krikbuzz Live T5/i),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: /Hide previous matches \(1\)/i }),
-    ).toHaveAttribute('aria-expanded', 'true');
+      screen.queryByRole('button', { name: /Show previous matches/i }),
+    ).not.toBeInTheDocument();
   });
 
   it('paginates active matches initially to 6 cards and reveals more on Show more click', async () => {
@@ -1142,5 +1133,123 @@ describe('Krikbuzz Live Auth Gating, Roles & Automatic Live Updates', () => {
     );
     expect(screen.getByText(/Series Match #7/i)).toBeInTheDocument();
     expect(screen.getByText(/Series Match #8/i)).toBeInTheDocument();
+  });
+
+  it('shows a clean Fan Profile without developer RBAC tools or Admin Dashboard and signs out cleanly', async () => {
+    localStorage.setItem('krikbuzz_live_token', 'fan-jwt');
+
+    vi.stubGlobal(
+      'fetch',
+      createFetchMock({
+        '/api/auth/me': () =>
+          new Response(
+            JSON.stringify({
+              user: {
+                id: 'fan-profile-1',
+                email: 'fan.profile@example.com',
+                name: 'Fan Profile User',
+                role: 'fan',
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+      }),
+    );
+
+    const user = userEvent.setup();
+    renderAt('/account');
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Fan Profile User' })).toBeInTheDocument();
+    });
+
+    expect(screen.getByText('fan.profile@example.com')).toBeInTheDocument();
+    expect(screen.getByTestId('profile-role-badge')).toHaveTextContent(/^Fan$/i);
+
+    // Must NOT show Admin Dashboard or Developer RBAC testing panel on Fan Profile
+    expect(screen.queryByTestId('admin-profile-dashboard')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Test Backend Auth & RBAC/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Verify Session \(GET \/api\/auth\/me\)/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Server Response Inspector/i)).not.toBeInTheDocument();
+
+    // Sign out from Profile returns user to /login and clears token
+    const profileSignOutBtns = screen.getAllByRole('button', { name: /^Sign out$/i });
+    await user.click(profileSignOutBtns[profileSignOutBtns.length - 1]!);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Sign in to Krikbuzz Live/i)).toBeInTheDocument();
+    });
+    expect(localStorage.getItem('krikbuzz_live_token')).toBeNull();
+  });
+
+  it('shows Admin Dashboard with match simulation on Admin Profile while keeping dev RBAC console on /dev/rbac', async () => {
+    localStorage.setItem('krikbuzz_live_token', 'admin-jwt');
+    let simulateCalls = 0;
+
+    vi.stubGlobal(
+      'fetch',
+      createFetchMock({
+        '/api/auth/me': () =>
+          new Response(
+            JSON.stringify({
+              user: {
+                id: 'admin-profile-1',
+                email: 'director@gmail.com',
+                name: 'Match Director',
+                role: 'admin',
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        '/api/admin/status': () =>
+          new Response(
+            JSON.stringify({ status: 'ok', scope: 'admin' }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        '/api/matches/demo/simulate': () => {
+          simulateCalls += 1;
+          return new Response(
+            JSON.stringify({ ball: makeBall(14, 4) }),
+            { status: 201, headers: { 'Content-Type': 'application/json' } },
+          );
+        },
+      }),
+    );
+
+    const user = userEvent.setup();
+    renderAt('/account');
+
+    await waitFor(() => {
+      expect(screen.getByTestId('admin-profile-dashboard')).toBeInTheDocument();
+    });
+
+    expect(screen.getByTestId('profile-role-badge')).toHaveTextContent(/^Admin$/i);
+    expect(screen.getByRole('link', { name: /Open Admin Console/i })).toHaveAttribute(
+      'href',
+      '/admin',
+    );
+    expect(screen.queryByText(/Test Backend Auth & RBAC/i)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Simulate Next Ball/i }));
+    await waitFor(() => {
+      expect(simulateCalls).toBe(1);
+      expect(screen.getByText(/Ball #14 \(0\.14\) simulated on demo/i)).toBeInTheDocument();
+    });
+
+    // Developer RBAC testing tools remain accessible at /dev/rbac
+    cleanup();
+    localStorage.setItem('krikbuzz_live_token', 'admin-jwt');
+    renderAt('/dev/rbac');
+
+    await waitFor(() => {
+      expect(screen.getByText(/Test Backend Auth & RBAC/i)).toBeInTheDocument();
+    });
+
+    await user.click(
+      screen.getByRole('button', { name: /Test Admin Route \(GET \/api\/admin\/status\)/i }),
+    );
+    await waitFor(() => {
+      expect(screen.getByText(/HTTP 200/i)).toBeInTheDocument();
+    });
   });
 });

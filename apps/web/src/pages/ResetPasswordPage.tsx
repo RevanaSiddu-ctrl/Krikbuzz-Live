@@ -1,7 +1,8 @@
 import { FormEvent, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { AlertCircle, ArrowRight, CheckCircle2, KeyRound, Loader2 } from 'lucide-react';
+import { AlertCircle, ArrowRight, CheckCircle2, Loader2 } from 'lucide-react';
 import { resetPasswordFormSchema } from '@krikbuzz/shared';
+import { AuthBroadcastLayout } from '../components/AuthBroadcastLayout';
 import { AuthFormField } from '../components/AuthFormField';
 import { ApiClientError, apiClient } from '../lib/api';
 
@@ -60,122 +61,112 @@ export function ResetPasswordPage() {
   }
 
   return (
-    <main className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-md items-center px-4 py-10 sm:px-6">
-      <div className="broadcast-card w-full p-6 sm:p-8">
-        <div className="space-y-2">
-          <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-amber-800">
-            <KeyRound className="h-3.5 w-3.5" />
-            Set New Password
-          </div>
-          <h1 className="font-display text-2xl font-bold text-slate-900">
-            Reset your password
-          </h1>
-          <p className="text-sm text-slate-500">
-            Choose a strong password of at least 8 characters.
-          </p>
+    <AuthBroadcastLayout
+      eyebrow="Set New Password"
+      title="Reset your password"
+      subtitle="Choose a strong password of at least 8 characters."
+      stepTag="04 / PASSWORD RESET"
+    >
+      {!token && (
+        <div
+          role="alert"
+          className="mb-5 flex items-start gap-2.5 rounded-xl border border-red-500/30 bg-red-500/10 p-3.5 text-sm text-red-200"
+        >
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
+          <span>Reset token is missing. Please request a new password reset link.</span>
         </div>
+      )}
 
-        {!token && (
+      {serverError && (
+        <div
+          role="alert"
+          className="mb-5 flex items-start gap-2.5 rounded-xl border border-red-500/30 bg-red-500/10 p-3.5 text-sm text-red-200"
+        >
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
+          <span>{serverError}</span>
+        </div>
+      )}
+
+      {successMessage ? (
+        <div className="space-y-4">
           <div
-            role="alert"
-            className="mt-5 flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 p-3.5 text-sm text-red-700"
+            role="status"
+            className="flex items-start gap-2.5 rounded-xl border border-[#A3E635]/30 bg-[#A3E635]/10 p-4 text-sm text-[#D9F99D]"
           >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
-            <span>Reset token is missing. Please request a new password reset link.</span>
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#A3E635]" />
+            <span>{successMessage}</span>
           </div>
-        )}
-
-        {serverError && (
-          <div
-            role="alert"
-            className="mt-5 flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 p-3.5 text-sm text-red-700"
-          >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
-            <span>{serverError}</span>
-          </div>
-        )}
-
-        {successMessage ? (
-          <div className="mt-6 space-y-4">
-            <div
-              role="status"
-              className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800"
-            >
-              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
-              <span>{successMessage}</span>
-            </div>
-            <Link
-              to="/login"
-              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-emerald-700"
-            >
-              Sign in with new password
-              <ArrowRight className="h-4 w-4" />
-            </Link>
-          </div>
-        ) : (
-          <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-4">
-            <AuthFormField
-              id="new-password"
-              label="New password"
-              type="password"
-              value={password}
-              onChange={(val) => {
-                setPassword(val);
-                if (fieldErrors.password)
-                  setFieldErrors((prev) => ({ ...prev, password: '' }));
-              }}
-              placeholder="Minimum 8 characters"
-              autoComplete="new-password"
-              error={fieldErrors.password}
-              disabled={submitting || !token}
-            />
-
-            <AuthFormField
-              id="confirm-new-password"
-              label="Confirm new password"
-              type="password"
-              value={confirmPassword}
-              onChange={(val) => {
-                setConfirmPassword(val);
-                if (fieldErrors.confirmPassword)
-                  setFieldErrors((prev) => ({ ...prev, confirmPassword: '' }));
-              }}
-              placeholder="Re-enter your new password"
-              autoComplete="new-password"
-              error={fieldErrors.confirmPassword}
-              disabled={submitting || !token}
-            />
-
-            <button
-              type="submit"
-              disabled={submitting || !token}
-              className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {submitting ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Updating password...
-                </>
-              ) : (
-                <>
-                  Update password
-                  <ArrowRight className="h-4 w-4" />
-                </>
-              )}
-            </button>
-          </form>
-        )}
-
-        <p className="mt-6 border-t border-slate-200 pt-5 text-center text-sm text-slate-500">
-          Need a new reset link?{' '}
           <Link
-            to="/forgot-password"
-            className="font-semibold text-emerald-700 transition hover:text-emerald-800"
+            to="/login"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#A3E635] px-5 py-3 text-sm font-semibold text-[#0B0E0C] transition hover:bg-[#B4F04E]"
           >
-            Request reset
+            Sign in with new password
+            <ArrowRight className="h-4 w-4" />
           </Link>
-        </p>
-      </div>
-    </main>
+        </div>
+      ) : (
+        <form onSubmit={handleSubmit} noValidate className="space-y-4">
+          <AuthFormField
+            id="new-password"
+            label="New password"
+            type="password"
+            value={password}
+            onChange={(val) => {
+              setPassword(val);
+              if (fieldErrors.password)
+                setFieldErrors((prev) => ({ ...prev, password: '' }));
+            }}
+            placeholder="Minimum 8 characters"
+            autoComplete="new-password"
+            error={fieldErrors.password}
+            disabled={submitting || !token}
+          />
+
+          <AuthFormField
+            id="confirm-new-password"
+            label="Confirm new password"
+            type="password"
+            value={confirmPassword}
+            onChange={(val) => {
+              setConfirmPassword(val);
+              if (fieldErrors.confirmPassword)
+                setFieldErrors((prev) => ({ ...prev, confirmPassword: '' }));
+            }}
+            placeholder="Re-enter your new password"
+            autoComplete="new-password"
+            error={fieldErrors.confirmPassword}
+            disabled={submitting || !token}
+          />
+
+          <button
+            type="submit"
+            disabled={submitting || !token}
+            className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#A3E635] px-5 py-3 text-sm font-semibold text-[#0B0E0C] transition hover:bg-[#B4F04E] disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {submitting ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Updating password...
+              </>
+            ) : (
+              <>
+                Update password
+                <ArrowRight className="h-4 w-4" />
+              </>
+            )}
+          </button>
+        </form>
+      )}
+
+      <p className="mt-6 border-t border-[#1D231E] pt-5 text-center text-xs text-zinc-400">
+        Need a new reset link?{' '}
+        <Link
+          to="/forgot-password"
+          className="font-semibold text-[#A3E635] transition hover:text-[#BEF264]"
+        >
+          Request reset
+        </Link>
+      </p>
+    </AuthBroadcastLayout>
   );
 }

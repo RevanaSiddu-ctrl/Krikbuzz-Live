@@ -20,15 +20,18 @@ const MatchDetailPage = lazy(() =>
 const AdminPage = lazy(() =>
   import('./pages/AdminPage').then((m) => ({ default: m.AdminPage })),
 );
+const DevAuthTestPage = lazy(() =>
+  import('./pages/DevAuthTestPage').then((m) => ({ default: m.DevAuthTestPage })),
+);
 
 function RouteLoadingFallback() {
   return (
     <main className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-6xl items-center justify-center px-4">
       <div
         role="status"
-        className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-5 py-3.5 text-sm text-slate-600 shadow-sm"
+        className="flex items-center gap-3 rounded-xl border border-[#1F2D21] bg-[#111612] px-5 py-3.5 text-sm text-zinc-300 shadow-2xl"
       >
-        <RefreshCw className="h-4 w-4 animate-spin text-emerald-600" />
+        <RefreshCw className="h-4 w-4 animate-spin text-[#A3E635]" />
         Loading view...
       </div>
     </main>
@@ -37,7 +40,7 @@ function RouteLoadingFallback() {
 
 export function AppRoutes() {
   return (
-    <div className="min-h-screen overflow-x-hidden bg-slate-50 text-slate-900">
+    <div className="min-h-screen overflow-x-hidden bg-[#0B0E0C] text-zinc-100">
       <Navbar />
       <ErrorBoundary>
         <Suspense fallback={<RouteLoadingFallback />}>
@@ -79,6 +82,14 @@ export function AppRoutes() {
               element={
                 <RequireAuth allowedRoles={['admin']}>
                   <AdminPage />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="/dev/rbac"
+              element={
+                <RequireAuth>
+                  <DevAuthTestPage />
                 </RequireAuth>
               }
             />

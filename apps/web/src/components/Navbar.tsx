@@ -70,21 +70,21 @@ export function Navbar() {
   }
 
   return (
-    <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur">
+    <header className="sticky top-0 z-40 border-b border-[#1A211B] bg-[#0B0E0C]/95 backdrop-blur">
       <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4 sm:px-6">
         <Link
           to={user ? '/matches' : '/login'}
           className="group flex items-center gap-2.5 focus:outline-none"
           aria-label="Krikbuzz Live home"
         >
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-600 text-white">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#A3E635] text-[#0B0E0C]">
             <Radio className="h-4 w-4" />
           </div>
           <div className="flex items-center gap-2">
-            <span className="font-display text-base font-bold tracking-tight text-slate-900">
-              KRIKBUZZ
+            <span className="font-display text-base font-bold tracking-tight text-white">
+              KrikBuzz
             </span>
-            <span className="rounded bg-emerald-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-emerald-700 ring-1 ring-emerald-200">
+            <span className="rounded bg-[#131914] px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#A3E635] ring-1 ring-[#263327]">
               LIVE
             </span>
           </div>
@@ -98,8 +98,8 @@ export function Navbar() {
                 to="/matches"
                 className={`rounded-lg px-3 py-1.5 text-sm font-medium transition ${
                   location.pathname === '/' || location.pathname.startsWith('/matches')
-                    ? 'bg-slate-100 text-slate-900'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                    ? 'bg-[#172119] text-[#A3E635] ring-1 ring-[#293B2B]'
+                    : 'text-zinc-300 hover:bg-[#151C16] hover:text-white'
                 }`}
               >
                 Matches
@@ -109,8 +109,8 @@ export function Navbar() {
                   to="/admin"
                   className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition ${
                     location.pathname.startsWith('/admin')
-                      ? 'bg-amber-50 text-amber-800 ring-1 ring-amber-200'
-                      : 'text-amber-700 hover:bg-amber-50'
+                      ? 'bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/35'
+                      : 'text-amber-400 hover:bg-amber-500/10'
                   }`}
                 >
                   <ShieldCheck className="h-4 w-4" />
@@ -124,7 +124,7 @@ export function Navbar() {
             <button
               type="button"
               onClick={() => void triggerInstall()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#2C3F2E] bg-[#152017] px-3 py-1.5 text-xs font-semibold text-[#A3E635] transition hover:bg-[#1B2B1E]"
             >
               <Download className="h-3.5 w-3.5" />
               Install App
@@ -132,19 +132,21 @@ export function Navbar() {
           )}
 
           <div
-            className="flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs"
+            className="flex items-center gap-2 rounded-full border border-[#202721] bg-[#121613] px-3 py-1 text-xs"
             title="Live backend /api/health status"
           >
             {isBrowserOffline || apiOnline === 'offline' ? (
-              <WifiOff className="h-3.5 w-3.5 text-red-600" />
+              <WifiOff className="h-3.5 w-3.5 text-red-400" />
             ) : (
               <span
                 className={`h-2 w-2 rounded-full ${
-                  apiOnline === 'online' ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'
+                  apiOnline === 'online'
+                    ? 'animate-pulse bg-[#A3E635]'
+                    : 'bg-amber-500'
                 }`}
               />
             )}
-            <span className="font-mono text-slate-600">
+            <span className="font-mono text-zinc-400">
               {isBrowserOffline
                 ? 'OFFLINE'
                 : `API: ${
@@ -161,20 +163,20 @@ export function Navbar() {
             <div className="flex items-center gap-2.5">
               <Link
                 to="/account"
-                className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 transition hover:border-slate-300"
-                title="Open Account & RBAC Verification Console"
+                className="flex items-center gap-2 rounded-lg border border-[#222B23] bg-[#121713] px-3 py-1.5 transition hover:border-[#344536]"
+                title="Open Profile"
               >
                 {user.role === 'admin' ? (
-                  <ShieldCheck className="h-4 w-4 text-amber-600" />
+                  <ShieldCheck className="h-4 w-4 text-amber-400" />
                 ) : (
-                  <User className="h-4 w-4 text-emerald-600" />
+                  <User className="h-4 w-4 text-[#A3E635]" />
                 )}
-                <span className="text-sm font-medium text-slate-900">{user.name}</span>
+                <span className="text-sm font-medium text-white">{user.name}</span>
                 <span
                   className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase ${
                     user.role === 'admin'
-                      ? 'bg-amber-50 text-amber-700 ring-1 ring-amber-200'
-                      : 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
+                      ? 'bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/35'
+                      : 'bg-[#172318] text-[#A3E635] ring-1 ring-[#2B3F2D]'
                   }`}
                 >
                   {user.role}
@@ -183,7 +185,7 @@ export function Navbar() {
               <button
                 type="button"
                 onClick={handleLogout}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#242D25] bg-[#121713] px-3 py-1.5 text-sm font-medium text-zinc-300 transition hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-300"
               >
                 <LogOut className="h-4 w-4" />
                 Sign out
@@ -195,15 +197,15 @@ export function Navbar() {
                 to="/login"
                 className={`rounded-lg px-4 py-2 text-sm font-medium transition ${
                   location.pathname === '/login'
-                    ? 'bg-slate-100 text-slate-900'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                    ? 'bg-[#171D18] text-white'
+                    : 'text-zinc-300 hover:bg-[#171D18] hover:text-white'
                 }`}
               >
                 Sign in
               </Link>
               <Link
                 to="/signup"
-                className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-700"
+                className="rounded-lg bg-[#A3E635] px-4 py-2 text-sm font-semibold text-[#0B0E0C] transition hover:bg-[#B4F04E]"
               >
                 Join as Fan
               </Link>
@@ -215,7 +217,7 @@ export function Navbar() {
         <button
           type="button"
           onClick={() => setMobileMenuOpen((prev) => !prev)}
-          className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white p-2 text-slate-600 transition hover:text-slate-900 md:hidden"
+          className="inline-flex items-center justify-center rounded-lg border border-[#222923] bg-[#121613] p-2 text-zinc-300 transition hover:text-white md:hidden"
           aria-expanded={mobileMenuOpen}
           aria-label="Toggle navigation menu"
         >
@@ -225,24 +227,24 @@ export function Navbar() {
 
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
-        <div className="border-t border-slate-200 bg-white px-4 py-4 md:hidden">
+        <div className="border-t border-[#1A211B] bg-[#0B0E0C] px-4 py-4 md:hidden">
           <div className="flex flex-col gap-3">
             {user && (
               <>
                 <Link
                   to="/matches"
-                  className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-medium text-slate-900"
+                  className="flex items-center justify-between rounded-xl border border-[#222C23] bg-[#131914] px-3.5 py-2.5 text-sm font-medium text-white"
                 >
                   <span>Live Matches</span>
-                  <span className="font-mono text-xs text-emerald-700">Browse →</span>
+                  <span className="font-mono text-xs text-[#A3E635]">Browse →</span>
                 </Link>
                 {user.role === 'admin' && (
                   <Link
                     to="/admin"
-                    className="flex items-center justify-between rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm font-medium text-amber-800"
+                    className="flex items-center justify-between rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-sm font-medium text-amber-300"
                   >
                     <span>Admin Match Director</span>
-                    <ShieldCheck className="h-4 w-4 text-amber-600" />
+                    <ShieldCheck className="h-4 w-4 text-amber-400" />
                   </Link>
                 )}
               </>
@@ -252,20 +254,20 @@ export function Navbar() {
               <button
                 type="button"
                 onClick={() => void triggerInstall()}
-                className="flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm font-semibold text-emerald-700"
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#2C3F2E] bg-[#152017] px-3.5 py-2.5 text-sm font-semibold text-[#A3E635]"
               >
                 <Download className="h-4 w-4" />
                 Install Krikbuzz App
               </button>
             )}
 
-            <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
-              <span className="text-slate-500">Backend Health</span>
-              <span className="flex items-center gap-2 font-mono text-slate-700">
+            <div className="flex items-center justify-between rounded-xl border border-[#202721] bg-[#121613] px-3 py-2 text-xs">
+              <span className="text-zinc-400">Backend Health</span>
+              <span className="flex items-center gap-2 font-mono text-zinc-200">
                 <span
                   className={`h-2 w-2 rounded-full ${
                     apiOnline === 'online'
-                      ? 'bg-emerald-500'
+                      ? 'bg-[#A3E635]'
                       : apiOnline === 'offline'
                         ? 'bg-red-500'
                         : 'bg-amber-500'
@@ -279,17 +281,17 @@ export function Navbar() {
               <>
                 <Link
                   to="/account"
-                  className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5"
+                  className="flex items-center justify-between rounded-xl border border-[#222B23] bg-[#121713] px-3 py-2.5"
                 >
                   <div>
-                    <p className="text-sm font-semibold text-slate-900">{user.name}</p>
-                    <p className="text-xs text-slate-500">{user.email}</p>
+                    <p className="text-sm font-semibold text-white">{user.name}</p>
+                    <p className="text-xs text-zinc-400">{user.email}</p>
                   </div>
                   <span
                     className={`rounded px-2 py-0.5 font-mono text-[10px] font-semibold uppercase ${
                       user.role === 'admin'
-                        ? 'bg-amber-50 text-amber-700 ring-1 ring-amber-200'
-                        : 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
+                        ? 'bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/35'
+                        : 'bg-[#172318] text-[#A3E635] ring-1 ring-[#2B3F2D]'
                     }`}
                   >
                     {user.role}
@@ -298,7 +300,7 @@ export function Navbar() {
                 <button
                   type="button"
                   onClick={handleLogout}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-medium text-red-700"
+                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-red-500/35 bg-red-500/10 px-4 py-2.5 text-sm font-medium text-red-300"
                 >
                   <LogOut className="h-4 w-4" />
                   Sign out
@@ -308,13 +310,13 @@ export function Navbar() {
               <div className="grid grid-cols-2 gap-2.5">
                 <Link
                   to="/login"
-                  className="flex items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-900"
+                  className="flex items-center justify-center rounded-xl border border-[#252D26] bg-[#141915] px-4 py-2.5 text-sm font-medium text-zinc-100"
                 >
                   Sign in
                 </Link>
                 <Link
                   to="/signup"
-                  className="flex items-center justify-center rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white"
+                  className="flex items-center justify-center rounded-xl bg-[#A3E635] px-4 py-2.5 text-sm font-semibold text-[#0B0E0C]"
                 >
                   Join as Fan
                 </Link>

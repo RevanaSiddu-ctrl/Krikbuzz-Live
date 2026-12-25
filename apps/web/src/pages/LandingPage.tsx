@@ -1,272 +1,280 @@
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import {
-  Activity,
   ArrowRight,
   CheckCircle2,
-  Lock,
+  Loader2,
+  LogOut,
+  Mail,
+  Play,
   Radio,
   RefreshCw,
-  ShieldAlert,
   ShieldCheck,
+  Tv,
   UserCheck,
 } from 'lucide-react';
+import type { MatchSummaryDto } from '@krikbuzz/shared';
 import { WicketAlertsControl } from '../components/WicketAlertsControl';
 import { useAuth } from '../context/AuthContext';
-import { AdminStatusResponse, ApiClientError, apiClient } from '../lib/api';
-import { usePwaInstallPrompt } from '../lib/pwa';
-
-interface VerificationResult {
-  kind: 'success' | 'error';
-  statusCode: number;
-  summary: string;
-  payload: unknown;
-}
+import { ApiClientError, apiClient } from '../lib/api';
 
 export function LandingPage() {
-  const { user, token, isInitializing, logout, refreshProfile } = useAuth();
-  const { canInstall, isInstalled, triggerInstall } = usePwaInstallPrompt();
-  const [checkingProfile, setCheckingProfile] = useState(false);
-  const [checkingAdmin, setCheckingAdmin] = useState(false);
-  const [verification, setVerification] = useState<VerificationResult | null>(null);
+  const { user, token, isInitializing, logout } = useAuth();
+  const navigate = useNavigate();
 
-  async function handleVerifySession() {
-    if (!token) return;
-    setCheckingProfile(true);
-    try {
-      const profile = await refreshProfile();
-      setVerification({
-        kind: profile ? 'success' : 'error',
-        statusCode: profile ? 200 : 401,
-        summary: profile
-          ? 'Session verified against GET /api/auth/me'
-          : 'Session rejected or expired',
-        payload: profile ? { user: profile } : { error: 'Unauthorized' },
-      });
-    } finally {
-      setCheckingProfile(false);
+  const [matches, setMatches] = useState<MatchSummaryDto[]>([]);
+  const [simMatchId, setSimMatchId] = useState('demo');
+  const [simulating, setSimulating] = useState(false);
+  const [simFeedback, setSimFeedback] = useState<{
+    kind: 'success' | 'error';
+    message: string;
+  } | null>(null);
+
+  const isAdmin = user?.role === 'admin';
+
+  useEffect(() => {
+    if (!isAdmin) {
+      return;
     }
+
+    let mounted = true;
+    apiClient
+      .getMatches()
+      .then((res) => {
+        if (!mounted) return;
+        setMatches(res.matches);
+        const preferred =
+          res.matches.find((m) => m.id === 'demo') ?? res.matches[0];
+        if (preferred) {
+          setSimMatchId(preferred.id);
+        }
+      })
+      .catch(() => {
+        if (mounted) setMatches([]);
+      });
+
+    return () => {
+      mounted = false;
+    };
+  }, [isAdmin]);
+
+  function handleSignOut() {
+    logout();
+    navigate('/login', { replace: true });
   }
 
-  async function handleTestAdminEndpoint() {
-    if (!token) return;
-    setCheckingAdmin(true);
+  async function handleQuickSimulate() {
+    if (!token || !isAdmin || !simMatchId) return;
+    setSimulating(true);
+    setSimFeedback(null);
     try {
-      const data: AdminStatusResponse = await apiClient.getAdminStatus(token);
-      setVerification({
+      const res = await apiClient.simulateMatch(simMatchId, token);
+      setSimFeedback({
         kind: 'success',
-        statusCode: 200,
-        summary: 'Admin authorization granted by GET /api/admin/status',
-        payload: data,
+        message: `Ball #${res.ball.seq} (${res.ball.overDisplay}) simulated on ${simMatchId}: ${res.ball.bowler} to ${res.ball.batter}, ${res.ball.totalRuns} run${res.ball.totalRuns === 1 ? '' : 's'}${res.ball.isWicket ? ' (WICKET!)' : ''}.`,
       });
     } catch (err) {
-      if (err instanceof ApiClientError) {
-        setVerification({
-          kind: 'error',
-          statusCode: err.status,
-          summary:
-            err.status === 403
-              ? 'Access denied (403 Forbidden) — fan accounts cannot access admin routes'
-              : err.message,
-          payload: { error: { code: err.code, message: err.message } },
-        });
-      }
+      setSimFeedback({
+        kind: 'error',
+        message:
+          err instanceof ApiClientError
+            ? err.message
+            : 'Unable to simulate match delivery.',
+      });
     } finally {
-      setCheckingAdmin(false);
+      setSimulating(false);
     }
   }
 
   if (isInitializing) {
     return (
       <div className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-6xl items-center justify-center px-4">
-        <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-5 py-3.5 text-sm text-slate-600 shadow-sm">
-          <RefreshCw className="h-4 w-4 animate-spin text-emerald-600" />
-          Verifying broadcast session...
+        <div className="flex items-center gap-3 rounded-xl border border-[#1E2720] bg-[#111612] px-5 py-3.5 text-sm text-zinc-300 shadow-xl">
+          <RefreshCw className="h-4 w-4 animate-spin text-[#A3E635]" />
+          Loading profile...
         </div>
       </div>
     );
   }
 
   if (user) {
+    const roleLabel = isAdmin ? 'Admin' : 'Fan';
+
     return (
       <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-10">
         <div className="space-y-6">
-          {/* Broadcast Session Header */}
-          <section className="broadcast-card relative overflow-hidden p-6 sm:p-8">
-            <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
+          {/* Clean Profile Header */}
+          <section className="relative overflow-hidden rounded-2xl border border-[#243A26] bg-gradient-to-br from-[#132615] via-[#101B11] to-[#0D130E] p-6 shadow-2xl sm:p-8">
+            <div className="pointer-events-none absolute inset-0 stadium-grid opacity-25" />
+            <div className="relative flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
               <div className="space-y-3">
-                <div className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700">
+                <div className="inline-flex items-center gap-2 rounded-full border border-[#A3E635]/35 bg-[#A3E635]/10 px-3 py-1 text-xs font-semibold text-[#A3E635]">
                   <CheckCircle2 className="h-3.5 w-3.5" />
-                  Authenticated Broadcast Session Active
+                  Verified Broadcast Member
                 </div>
-                <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-                  Welcome back, {user.name}
+                <h1 className="font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">
+                  {user.name}
                 </h1>
-                <p className="max-w-xl text-sm leading-relaxed text-slate-600">
-                  You are signed in to <strong className="text-slate-900">Krikbuzz Live</strong>.
-                  Your identity and role are verified server-side via Argon2id credentials and
-                  signed JWT claims backed by persistent storage.
+                <p className="max-w-xl text-sm leading-relaxed text-zinc-300">
+                  Manage your Krikbuzz Live account profile, match wicket notifications,
+                  and offline scorecard preferences.
                 </p>
+
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <Link
+                    to="/matches"
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#A3E635] px-4 py-2 text-xs font-bold text-[#0B0E0C] transition hover:bg-[#B4F04E]"
+                  >
+                    <Tv className="h-3.5 w-3.5" />
+                    Go to Live Matches
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={handleSignOut}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#2A362C] bg-[#0D120E] px-4 py-2 text-xs font-semibold text-zinc-200 transition hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-300"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                    Sign out
+                  </button>
+                </div>
               </div>
 
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 sm:min-w-[260px]">
-                <p className="font-mono text-[11px] uppercase tracking-wider text-slate-500">
-                  Verified Identity
+              {/* Account Details Card */}
+              <div className="rounded-xl border border-[#243326] bg-[#0B100C]/90 p-5 sm:min-w-[280px]">
+                <p className="font-mono text-[11px] uppercase tracking-wider text-zinc-400">
+                  Profile Information
                 </p>
-                <p className="mt-1.5 text-sm font-semibold text-slate-900">{user.email}</p>
-                <div className="mt-3 flex items-center justify-between border-t border-slate-200 pt-3">
-                  <span className="text-xs text-slate-500">Server Role</span>
-                  <span
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-mono text-xs font-semibold uppercase ${
-                      user.role === 'admin'
-                        ? 'bg-amber-50 text-amber-800 ring-1 ring-amber-200'
-                        : 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
-                    }`}
-                  >
-                    {user.role === 'admin' ? (
-                      <ShieldCheck className="h-3.5 w-3.5" />
-                    ) : (
-                      <UserCheck className="h-3.5 w-3.5" />
-                    )}
-                    {user.role}
-                  </span>
+                <div className="mt-3 space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-4">
+                    <span className="text-zinc-400">Name</span>
+                    <span className="font-semibold text-white">{user.name}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-4">
+                    <span className="inline-flex items-center gap-1 text-zinc-400">
+                      <Mail className="h-3 w-3" />
+                      Email
+                    </span>
+                    <span className="truncate font-medium text-zinc-200">
+                      {user.email}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 border-t border-[#1E2B20] pt-2.5">
+                    <span className="text-zinc-400">Account Role</span>
+                    <span
+                      data-testid="profile-role-badge"
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-mono text-xs font-semibold uppercase ${
+                        isAdmin
+                          ? 'border border-amber-500/35 bg-amber-500/15 text-amber-300'
+                          : 'border border-[#A3E635]/35 bg-[#A3E635]/10 text-[#A3E635]'
+                      }`}
+                    >
+                      {isAdmin ? (
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                      ) : (
+                        <UserCheck className="h-3.5 w-3.5" />
+                      )}
+                      {roleLabel}
+                    </span>
+                  </div>
                 </div>
               </div>
             </div>
           </section>
 
-          {/* Live Security & RBAC Verification Console */}
-          <section className="grid gap-6 md:grid-cols-2">
-            <div className="broadcast-card p-6">
-              <div className="flex items-start justify-between gap-3">
+          {/* Admin-only Dashboard Section (never rendered for fan accounts) */}
+          {isAdmin && (
+            <section
+              aria-label="Admin Dashboard"
+              data-testid="admin-profile-dashboard"
+              className="broadcast-card border-amber-500/30 p-6"
+            >
+              <div className="flex flex-col gap-4 border-b border-[#1E2720] pb-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <span className="font-mono text-[11px] uppercase tracking-wider text-emerald-700">
-                    Milestone 1 · Live Verification
-                  </span>
-                  <h2 className="mt-1 font-display text-lg font-bold text-slate-900">
-                    Test Backend Auth & RBAC
-                  </h2>
-                </div>
-                <Lock className="h-5 w-5 text-slate-400" />
-              </div>
-
-              <p className="mt-2 text-sm text-slate-600">
-                Trigger real authenticated requests against the Express API to verify JWT
-                validation and server-enforced Fan vs. Admin role boundaries.
-              </p>
-
-              <div className="mt-5 flex flex-col gap-3">
-                <button
-                  type="button"
-                  onClick={handleVerifySession}
-                  disabled={checkingProfile}
-                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-800 transition hover:bg-slate-50 disabled:opacity-60"
-                >
-                  <RefreshCw
-                    className={`h-4 w-4 text-emerald-600 ${checkingProfile ? 'animate-spin' : ''}`}
-                  />
-                  {checkingProfile ? 'Verifying token...' : 'Verify Session (GET /api/auth/me)'}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleTestAdminEndpoint}
-                  disabled={checkingAdmin}
-                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-800 transition hover:bg-amber-100 disabled:opacity-60"
-                >
-                  <ShieldCheck className="h-4 w-4 text-amber-600" />
-                  {checkingAdmin
-                    ? 'Checking admin RBAC...'
-                    : 'Test Admin Route (GET /api/admin/status)'}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={logout}
-                  className="inline-flex items-center justify-center rounded-xl border border-slate-200 px-4 py-2 text-xs font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
-                >
-                  Sign out to switch accounts
-                </button>
-              </div>
-            </div>
-
-            <div className="broadcast-card flex flex-col p-6">
-              <div className="flex items-center justify-between">
-                <h2 className="font-display text-lg font-bold text-slate-900">
-                  Server Response Inspector
-                </h2>
-                {verification && (
-                  <span
-                    className={`rounded-md px-2 py-0.5 font-mono text-xs font-semibold ${
-                      verification.kind === 'success'
-                        ? 'bg-emerald-50 text-emerald-700'
-                        : 'bg-red-50 text-red-700'
-                    }`}
-                  >
-                    HTTP {verification.statusCode}
-                  </span>
-                )}
-              </div>
-
-              {verification ? (
-                <div className="mt-4 flex flex-1 flex-col gap-3">
-                  <div
-                    className={`flex items-start gap-2.5 rounded-xl border p-3 text-xs ${
-                      verification.kind === 'success'
-                        ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                        : 'border-red-200 bg-red-50 text-red-700'
-                    }`}
-                  >
-                    {verification.kind === 'success' ? (
-                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-                    ) : (
-                      <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
-                    )}
-                    <span>{verification.summary}</span>
+                  <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/35 bg-amber-500/10 px-2.5 py-0.5 font-mono text-[11px] font-semibold uppercase text-amber-300">
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    Admin Dashboard
                   </div>
-                  <pre className="flex-1 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-3.5 font-mono text-xs leading-relaxed text-slate-800">
-                    {JSON.stringify(verification.payload, null, 2)}
-                  </pre>
-                </div>
-              ) : (
-                <div className="mt-4 flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center">
-                  <Activity className="h-6 w-6 text-slate-400" />
-                  <p className="mt-2 text-sm text-slate-500">
-                    Click either verification button to inspect the live response from the
-                    backend API.
+                  <h2 className="mt-2 font-display text-lg font-bold text-white">
+                    Match Operations &amp; Simulation
+                  </h2>
+                  <p className="mt-1 text-xs text-zinc-400">
+                    Simulate live deliveries or open the Match Director Console to record
+                    official balls. All actions are authorized by the backend.
                   </p>
                 </div>
-              )}
-            </div>
-          </section>
 
-          {/* M7 Wicket Push Notification Settings & M8 PWA Install */}
-          <WicketAlertsControl />
+                <Link
+                  to="/admin"
+                  className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/15 px-4 py-2.5 text-xs font-semibold text-amber-300 transition hover:bg-amber-500/25"
+                >
+                  Open Admin Console
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
 
-          {/* Broadcast Features Status */}
-          <section className="rounded-xl border border-slate-200 bg-white px-5 py-4 text-xs text-slate-600 sm:flex sm:items-center sm:justify-between">
-            <span>
-              <strong className="text-slate-900">Krikbuzz Live Broadcast Settings:</strong>{' '}
-              Offline scorecards sync automatically to IndexedDB when viewing live matches.
-            </span>
-            <div className="mt-2 flex flex-wrap items-center gap-3 sm:mt-0">
-              {canInstall && (
+              <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
+                <div className="flex-1">
+                  <label
+                    htmlFor="profile-sim-match"
+                    className="block text-xs font-medium text-zinc-400"
+                  >
+                    Target Match for Simulation
+                  </label>
+                  <select
+                    id="profile-sim-match"
+                    value={simMatchId}
+                    onChange={(e) => setSimMatchId(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-[#242F25] bg-[#0D120E] px-3.5 py-2.5 text-xs text-zinc-100 focus:border-[#A3E635] focus:outline-none"
+                  >
+                    {matches.length === 0 ? (
+                      <option value="demo">demo — Live Match</option>
+                    ) : (
+                      matches.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.title} ({m.id})
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </div>
+
                 <button
                   type="button"
-                  onClick={() => void triggerInstall()}
-                  className="rounded-lg bg-emerald-600 px-3 py-1 font-semibold text-white transition hover:bg-emerald-700"
+                  onClick={() => void handleQuickSimulate()}
+                  disabled={simulating || !simMatchId}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#A3E635] px-4 py-2.5 text-xs font-bold text-[#0B0E0C] transition hover:bg-[#B4F04E] disabled:opacity-60"
                 >
-                  Install App
+                  {simulating ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      Simulating...
+                    </>
+                  ) : (
+                    <>
+                      <Play className="h-3.5 w-3.5" />
+                      Simulate Next Ball
+                    </>
+                  )}
                 </button>
+              </div>
+
+              {simFeedback && (
+                <p
+                  role={simFeedback.kind === 'error' ? 'alert' : 'status'}
+                  className={`mt-3 rounded-xl border px-3.5 py-2.5 text-xs ${
+                    simFeedback.kind === 'success'
+                      ? 'border-[#A3E635]/35 bg-[#A3E635]/10 text-[#A3E635]'
+                      : 'border-red-500/35 bg-red-500/10 text-red-300'
+                  }`}
+                >
+                  {simFeedback.message}
+                </p>
               )}
-              {isInstalled && (
-                <span className="rounded bg-emerald-50 px-2 py-0.5 font-mono text-[11px] text-emerald-700">
-                  PWA Installed
-                </span>
-              )}
-              <span className="font-mono text-emerald-700">USER_ID: {user.id}</span>
-            </div>
-          </section>
+            </section>
+          )}
+
+          {/* M7 Wicket Push Notification Settings */}
+          <WicketAlertsControl />
         </div>
       </main>
     );
@@ -275,133 +283,38 @@ export function LandingPage() {
   return (
     <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:py-16">
       <div className="grid items-center gap-8 lg:grid-cols-12 lg:gap-12">
-        {/* Hero Column */}
         <section className="space-y-6 lg:col-span-7">
-          <div className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3.5 py-1.5 text-xs font-medium text-emerald-700">
+          <div className="inline-flex items-center gap-2 rounded-full border border-[#A3E635]/35 bg-[#A3E635]/10 px-3.5 py-1.5 text-xs font-medium text-[#A3E635]">
             <Radio className="h-3.5 w-3.5 animate-pulse" />
-            Milestone 1 · Broadcast Authentication Gateway
+            Krikbuzz Live Match Centre
           </div>
 
-          <h1 className="font-display text-3xl font-bold leading-tight tracking-tight text-slate-900 sm:text-5xl">
+          <h1 className="font-display text-3xl font-bold leading-tight tracking-tight text-white sm:text-5xl">
             Every ball. Every call.{' '}
-            <span className="text-emerald-600">
-              Real-time cricket.
-            </span>
+            <span className="text-[#A3E635]">Real-time cricket.</span>
           </h1>
 
-          <p className="max-w-xl text-base leading-relaxed text-slate-600 sm:text-lg">
-            Krikbuzz Live brings broadcast-grade ball-by-ball telemetry, live fan predictions,
-            moderated stadium chat, and grounded AI match insights together in one match
-            centre.
+          <p className="max-w-xl text-base leading-relaxed text-zinc-400 sm:text-lg">
+            Follow ball-by-ball live scores, over predictions, moderated fan chat, and
+            grounded AI match Q&amp;A in one unified cricket broadcast experience.
           </p>
 
           <div className="flex flex-col gap-3 pt-2 sm:flex-row">
             <Link
               to="/signup"
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-6 py-3.5 text-sm font-semibold text-white transition hover:bg-emerald-700"
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#A3E635] px-6 py-3.5 text-sm font-bold text-[#0B0E0C] transition hover:bg-[#B4F04E]"
             >
               Create Fan Account
               <ArrowRight className="h-4 w-4" />
             </Link>
             <Link
               to="/login"
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-6 py-3.5 text-sm font-semibold text-slate-900 transition hover:bg-slate-50"
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#242F25] bg-[#111612] px-6 py-3.5 text-sm font-semibold text-white transition hover:border-[#364738]"
             >
               Sign in to Match Centre
             </Link>
           </div>
-
-          <div className="grid grid-cols-1 gap-3 pt-4 sm:grid-cols-3">
-            {[
-              {
-                label: 'Password Security',
-                value: 'Argon2id',
-                detail: 'Salted memory-hard hashing',
-              },
-              {
-                label: 'Access Control',
-                value: 'Server RBAC',
-                detail: 'Fan & Admin isolation',
-              },
-              {
-                label: 'Validation',
-                value: 'Strict Zod',
-                detail: 'Shared API contracts',
-              },
-            ].map((item) => (
-              <div
-                key={item.label}
-                className="rounded-xl border border-slate-200 bg-white p-3.5"
-              >
-                <p className="text-[11px] uppercase tracking-wider text-slate-500">
-                  {item.label}
-                </p>
-                <p className="mt-1 font-display text-base font-bold text-slate-900">
-                  {item.value}
-                </p>
-                <p className="mt-0.5 text-xs text-slate-500">{item.detail}</p>
-              </div>
-            ))}
-          </div>
         </section>
-
-        {/* Broadcast Preview Card */}
-        <aside className="lg:col-span-5">
-          <div className="broadcast-card overflow-hidden p-6">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-4">
-              <div className="flex items-center gap-2">
-                <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
-                <span className="font-mono text-xs font-semibold uppercase tracking-wider text-slate-700">
-                  Krikbuzz Access Control
-                </span>
-              </div>
-              <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-[11px] text-slate-600">
-                M1 READY
-              </span>
-            </div>
-
-            <div className="mt-5 space-y-4">
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4">
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-slate-900">Continue with Google (OIDC)</span>
-                  <span className="rounded bg-emerald-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-800">
-                    POST /api/auth/google
-                  </span>
-                </div>
-                <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
-                  Verifies Google ID token signature, issuer, audience, and verified email
-                  on the backend with instant account linking.
-                </p>
-              </div>
-
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-slate-900">Verified Email &amp; Password</span>
-                  <span className="rounded bg-slate-200/70 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-700">
-                    POST /api/auth/signup
-                  </span>
-                </div>
-                <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
-                  Argon2id password hashing, single-use expiring verification links, resend
-                  throttling, and full password reset flow.
-                </p>
-              </div>
-
-              <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4">
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-slate-900">Protected Admin Scope</span>
-                  <span className="rounded bg-amber-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-800">
-                    GET /api/admin/status
-                  </span>
-                </div>
-                <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
-                  Enforced via database-backed role checks. Only locally bootstrapped admins
-                  receive <code className="font-mono text-amber-900">200 OK</code>.
-                </p>
-              </div>
-            </div>
-          </div>
-        </aside>
       </div>
     </main>
   );

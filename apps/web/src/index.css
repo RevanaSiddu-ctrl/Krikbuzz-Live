@@ -5,19 +5,25 @@
 @layer base {
   html {
     scroll-behavior: smooth;
+    color-scheme: dark;
   }
 
   body {
     min-height: 100vh;
+    background-color: #0b0e0c;
+    color: #f4f4f5;
   }
 }
 
 @layer utilities {
   .broadcast-card {
-    @apply rounded-xl border border-slate-200 bg-white shadow-broadcast;
+    @apply rounded-2xl border border-[#1E2720] bg-[#111612] shadow-2xl;
   }
 
   .stadium-grid {
-    background-image: none;
+    background-image:
+      linear-gradient(to right, rgba(163, 230, 53, 0.05) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(163, 230, 53, 0.05) 1px, transparent 1px);
+    background-size: 28px 28px;
   }
 }

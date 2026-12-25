@@ -240,6 +240,17 @@ export const apiClient = {
     );
   },
 
+  simulateMatch(
+    matchId: string,
+    token: string,
+  ): Promise<{ ball: BallEventDto }> {
+    return requestJson<{ ball: BallEventDto }>(
+      `/api/matches/${encodeURIComponent(matchId)}/simulate`,
+      { method: 'POST' },
+      token,
+    );
+  },
+
   getMatchLeaderboard(
     matchId: string,
   ): Promise<{ matchId: string; leaderboard: LeaderboardEntryDto[] }> {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AlertCircle, ArrowRight, CheckCircle2, Loader2 } from 'lucide-react';
+import { AuthBroadcastLayout } from '../components/AuthBroadcastLayout';
 import { useAuth } from '../context/AuthContext';
 import { ApiClientError } from '../lib/api';
 
@@ -61,79 +62,78 @@ export function VerifyEmailPage() {
   }, [token, completeEmailVerification]);
 
   return (
-    <main className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-md items-center px-4 py-10 sm:px-6">
-      <div className="broadcast-card w-full p-6 text-center sm:p-8">
-        {state.status === 'verifying' && (
-          <div className="space-y-4 py-4">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600">
-              <Loader2 className="h-6 w-6 animate-spin" />
-            </div>
-            <h1 className="font-display text-2xl font-bold text-slate-900">
-              Verifying your email...
-            </h1>
-            <p className="text-sm text-slate-500">
-              Validating your single-use verification link with Krikbuzz Live.
-            </p>
-          </div>
-        )}
+    <AuthBroadcastLayout
+      eyebrow="Email Verification"
+      title={
+        state.status === 'verifying'
+          ? 'Verifying your email...'
+          : state.status === 'success'
+            ? 'Email verified!'
+            : 'Verification link invalid'
+      }
+      subtitle={
+        state.status === 'verifying'
+          ? 'Validating your single-use verification link with Krikbuzz Live.'
+          : state.status === 'success'
+            ? `${state.message} Verified for ${state.email}.`
+            : state.message
+      }
+      stepTag="06 / VERIFY LINK"
+    >
+      {state.status === 'verifying' && (
+        <div className="flex items-center gap-3 rounded-xl border border-[#222823] bg-[#131814] p-4 text-sm text-zinc-300">
+          <Loader2 className="h-5 w-5 animate-spin text-[#A3E635]" />
+          <span>Confirming single-use token...</span>
+        </div>
+      )}
 
-        {state.status === 'success' && (
-          <div className="space-y-4">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600 ring-1 ring-emerald-200">
-              <CheckCircle2 className="h-7 w-7" />
-            </div>
-            <h1 className="font-display text-2xl font-bold text-slate-900">
-              Email verified!
-            </h1>
-            <p className="text-sm leading-relaxed text-slate-600">
-              {state.message} Verified for{' '}
-              <strong className="text-slate-900">{state.email}</strong>.
-            </p>
-            <div className="flex flex-col gap-2.5 pt-3">
-              <Link
-                to="/matches"
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-emerald-700"
-              >
-                Continue to Match Centre
-                <ArrowRight className="h-4 w-4" />
-              </Link>
-              <Link
-                to="/login"
-                className="inline-flex w-full items-center justify-center rounded-xl border border-slate-200 px-5 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
-              >
-                Go to Sign in
-              </Link>
-            </div>
+      {state.status === 'success' && (
+        <div className="space-y-4">
+          <div className="flex items-center gap-3 rounded-xl border border-[#A3E635]/30 bg-[#A3E635]/10 p-4 text-sm text-[#D9F99D]">
+            <CheckCircle2 className="h-5 w-5 shrink-0 text-[#A3E635]" />
+            <span>Your fan account is verified and ready for live broadcast access.</span>
           </div>
-        )}
+          <div className="flex flex-col gap-2.5">
+            <Link
+              to="/matches"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#A3E635] px-5 py-3 text-sm font-semibold text-[#0B0E0C] transition hover:bg-[#B4F04E]"
+            >
+              Continue to Match Centre
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+            <Link
+              to="/login"
+              className="inline-flex w-full items-center justify-center rounded-xl border border-[#262C27] bg-[#141715] px-5 py-2.5 text-sm font-medium text-zinc-200 transition hover:bg-[#1B201C]"
+            >
+              Go to Sign in
+            </Link>
+          </div>
+        </div>
+      )}
 
-        {state.status === 'error' && (
-          <div className="space-y-4">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-red-50 text-red-600 ring-1 ring-red-200">
-              <AlertCircle className="h-7 w-7" />
-            </div>
-            <h1 className="font-display text-2xl font-bold text-slate-900">
-              Verification link invalid
-            </h1>
-            <p className="text-sm leading-relaxed text-red-600">{state.message}</p>
-            <div className="flex flex-col gap-2.5 pt-3">
-              <Link
-                to="/verify-pending"
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-emerald-700"
-              >
-                Request a new verification link
-                <ArrowRight className="h-4 w-4" />
-              </Link>
-              <Link
-                to="/login"
-                className="inline-flex w-full items-center justify-center rounded-xl border border-slate-200 px-5 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
-              >
-                Back to Sign in
-              </Link>
-            </div>
+      {state.status === 'error' && (
+        <div className="space-y-4">
+          <div className="flex items-center gap-3 rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-200">
+            <AlertCircle className="h-5 w-5 shrink-0 text-red-400" />
+            <span>{state.message}</span>
           </div>
-        )}
-      </div>
-    </main>
+          <div className="flex flex-col gap-2.5">
+            <Link
+              to="/verify-pending"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#A3E635] px-5 py-3 text-sm font-semibold text-[#0B0E0C] transition hover:bg-[#B4F04E]"
+            >
+              Request a new verification link
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+            <Link
+              to="/login"
+              className="inline-flex w-full items-center justify-center rounded-xl border border-[#262C27] bg-[#141715] px-5 py-2.5 text-sm font-medium text-zinc-200 transition hover:bg-[#1B201C]"
+            >
+              Back to Sign in
+            </Link>
+          </div>
+        </div>
+      )}
+    </AuthBroadcastLayout>
   );
 }

@@ -1,7 +1,8 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertCircle, CheckCircle2, Loader2, MailCheck, RefreshCw } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Loader2, RefreshCw } from 'lucide-react';
 import { resendVerificationSchema } from '@krikbuzz/shared';
+import { AuthBroadcastLayout } from '../components/AuthBroadcastLayout';
 import { AuthFormField } from '../components/AuthFormField';
 import { useAuth } from '../context/AuthContext';
 import { ApiClientError, apiClient } from '../lib/api';
@@ -60,99 +61,87 @@ export function VerifyPendingPage() {
   }
 
   return (
-    <main className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-md items-center px-4 py-10 sm:px-6">
-      <div className="broadcast-card w-full p-6 sm:p-8">
-        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600 ring-1 ring-emerald-200">
-          <MailCheck className="h-6 w-6" />
-        </div>
+    <AuthBroadcastLayout
+      eyebrow="Email Verification"
+      title="Verify your email address"
+      subtitle={
+        pendingVerificationEmail
+          ? `We sent a single-use verification link to ${pendingVerificationEmail}. Click the link in your inbox to unlock full Krikbuzz Live access.`
+          : 'We sent a single-use verification link to your email address. Click the link in your inbox to unlock full Krikbuzz Live access.'
+      }
+      stepTag="05 / EMAIL VERIFICATION"
+    >
+      <div className="rounded-xl border border-[#222823] bg-[#131814] p-3.5 text-xs text-zinc-400">
+        Unverified accounts hold a restricted pre-verification token only and cannot access
+        protected match features until verified.
+      </div>
 
-        <h1 className="mt-4 font-display text-2xl font-bold text-slate-900">
-          Verify your email address
-        </h1>
-        <p className="mt-2 text-sm leading-relaxed text-slate-600">
-          We sent a single-use verification link{' '}
-          {pendingVerificationEmail ? (
+      {feedback && (
+        <div
+          role="status"
+          className={`mt-5 flex items-start gap-2.5 rounded-xl border p-3.5 text-sm ${
+            feedback.kind === 'success'
+              ? 'border-[#A3E635]/30 bg-[#A3E635]/10 text-[#D9F99D]'
+              : 'border-red-500/30 bg-red-500/10 text-red-200'
+          }`}
+        >
+          {feedback.kind === 'success' ? (
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#A3E635]" />
+          ) : (
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
+          )}
+          <span>{feedback.message}</span>
+        </div>
+      )}
+
+      <form onSubmit={handleResend} noValidate className="mt-6 space-y-4">
+        <AuthFormField
+          id="resend-email"
+          label="Email address"
+          type="email"
+          value={email}
+          onChange={(val) => {
+            setEmail(val);
+            if (fieldError) setFieldError(undefined);
+          }}
+          placeholder="you@example.com"
+          autoComplete="email"
+          error={fieldError}
+          disabled={sending}
+        />
+
+        <button
+          type="submit"
+          disabled={sending || cooldown > 0}
+          className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#A3E635] px-5 py-3 text-sm font-semibold text-[#0B0E0C] transition hover:bg-[#B4F04E] disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {sending ? (
             <>
-              to <strong className="text-slate-900">{pendingVerificationEmail}</strong>
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Sending verification link...
+            </>
+          ) : cooldown > 0 ? (
+            <>
+              <RefreshCw className="h-4 w-4" />
+              Resend available in {cooldown}s
             </>
           ) : (
-            'to your email address'
+            <>
+              <RefreshCw className="h-4 w-4" />
+              Resend verification email
+            </>
           )}
-          . Click the link in your inbox to unlock full Krikbuzz Live access.
-        </p>
+        </button>
+      </form>
 
-        <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-600">
-          Unverified accounts hold a restricted pre-verification token only and cannot access
-          protected match features until verified.
-        </div>
-
-        {feedback && (
-          <div
-            role="status"
-            className={`mt-5 flex items-start gap-2.5 rounded-xl border p-3.5 text-sm ${
-              feedback.kind === 'success'
-                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                : 'border-red-200 bg-red-50 text-red-700'
-            }`}
-          >
-            {feedback.kind === 'success' ? (
-              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
-            ) : (
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
-            )}
-            <span>{feedback.message}</span>
-          </div>
-        )}
-
-        <form onSubmit={handleResend} noValidate className="mt-6 space-y-4">
-          <AuthFormField
-            id="resend-email"
-            label="Email address"
-            type="email"
-            value={email}
-            onChange={(val) => {
-              setEmail(val);
-              if (fieldError) setFieldError(undefined);
-            }}
-            placeholder="you@example.com"
-            autoComplete="email"
-            error={fieldError}
-            disabled={sending}
-          />
-
-          <button
-            type="submit"
-            disabled={sending || cooldown > 0}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-5 py-3 text-sm font-semibold text-emerald-800 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {sending ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Sending verification link...
-              </>
-            ) : cooldown > 0 ? (
-              <>
-                <RefreshCw className="h-4 w-4" />
-                Resend available in {cooldown}s
-              </>
-            ) : (
-              <>
-                <RefreshCw className="h-4 w-4" />
-                Resend verification email
-              </>
-            )}
-          </button>
-        </form>
-
-        <div className="mt-6 flex items-center justify-between border-t border-slate-200 pt-5 text-xs text-slate-500">
-          <Link to="/login" className="font-semibold text-emerald-700 hover:text-emerald-800">
-            Back to Sign in
-          </Link>
-          <Link to="/signup" className="hover:text-slate-800">
-            Use a different email
-          </Link>
-        </div>
+      <div className="mt-6 flex items-center justify-between border-t border-[#1D231E] pt-5 text-xs text-zinc-400">
+        <Link to="/login" className="font-semibold text-[#A3E635] hover:text-[#BEF264]">
+          Back to Sign in
+        </Link>
+        <Link to="/signup" className="hover:text-zinc-200">
+          Use a different email
+        </Link>
       </div>
-    </main>
+    </AuthBroadcastLayout>
   );
 }
