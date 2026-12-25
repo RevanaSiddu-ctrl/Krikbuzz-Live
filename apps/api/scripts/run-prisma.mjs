@@ -34,9 +34,16 @@ const prismaBin = path.join(
   process.platform === 'win32' ? 'prisma.cmd' : 'prisma',
 );
 
+const childEnv = {
+  ...process.env,
+  ...(isPostgres && !process.env.DIRECT_URL && process.env.DATABASE_URL
+    ? { DIRECT_URL: process.env.DATABASE_URL }
+    : {}),
+};
+
 const result = spawnSync(prismaBin, args, {
   cwd: apiRoot,
-  env: process.env,
+  env: childEnv,
   stdio: 'inherit',
   shell: process.platform === 'win32',
 });

@@ -19,7 +19,25 @@ if (isPostgres) {
     process.platform === 'win32' ? 'prisma.cmd' : 'prisma',
   );
 
-  console.log('[krikbuzz-prod] Syncing PostgreSQL schema with Prisma...');
+  const directUrl = process.env.DIRECT_URL?.trim();
+  const effectiveDirectUrl = directUrl || process.env.DATABASE_URL;
+
+  if (directUrl) {
+    if (directUrl.includes('-pooler.')) {
+      console.warn(
+        '[krikbuzz-prod] Warning: DIRECT_URL appears to target a -pooler endpoint; configure Neon direct (non-pooler) URL for DDL/schema operations.',
+      );
+    } else {
+      console.log(
+        '[krikbuzz-prod] Syncing PostgreSQL schema with Prisma via DIRECT_URL (direct non-pooler endpoint)...',
+      );
+    }
+  } else {
+    console.warn(
+      '[krikbuzz-prod] DIRECT_URL is not set; falling back to DATABASE_URL for schema sync. Set DIRECT_URL in Render to Neon direct endpoint.',
+    );
+  }
+
   const pushResult = spawnSync(
     prismaBin,
     [
@@ -31,7 +49,10 @@ if (isPostgres) {
     ],
     {
       cwd: apiRoot,
-      env: process.env,
+      env: {
+        ...process.env,
+        ...(effectiveDirectUrl ? { DIRECT_URL: effectiveDirectUrl } : {}),
+      },
       stdio: 'inherit',
       shell: process.platform === 'win32',
     },

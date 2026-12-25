@@ -103,7 +103,7 @@ model BallEvent {
   wicketDispatches WicketNotificationDispatch[]
 
   @@unique([matchId, seq])
-  @@index([matchId, seq])
+  @@index([matchId, cycle, seq])
   @@index([inningsId, overNumber])
   @@map("ball_events")
 }
