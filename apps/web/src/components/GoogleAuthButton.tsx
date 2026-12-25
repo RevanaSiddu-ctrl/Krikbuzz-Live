@@ -68,42 +68,49 @@ export function GoogleAuthButton({
             Verifying Google account...
           </div>
         )}
-        <div ref={containerRef} className="flex w-full justify-center overflow-hidden rounded-xl">
-          <GoogleLogin
-            onSuccess={async (credentialResponse) => {
-              onErrorMessage(null);
-              const idToken = credentialResponse.credential;
-              if (!idToken) {
-                onErrorMessage(
-                  'Google sign-in did not return a credential. Please try again.',
-                );
-                return;
-              }
-              setAuthenticating(true);
-              try {
-                await loginWithGoogle(idToken);
-                onSuccessRedirect();
-              } catch (err) {
-                if (err instanceof ApiClientError) {
-                  onErrorMessage(err.message);
-                } else {
-                  onErrorMessage('Google sign-in failed. Please try again.');
+        <div ref={containerRef} className="flex w-full justify-center">
+          <div
+            className={`inline-flex items-center justify-center overflow-hidden rounded-full ${
+              darkTheme ? 'bg-[#131314] ring-1 ring-[#262E27]' : ''
+            }`}
+            style={{ colorScheme: 'light' }}
+          >
+            <GoogleLogin
+              onSuccess={async (credentialResponse) => {
+                onErrorMessage(null);
+                const idToken = credentialResponse.credential;
+                if (!idToken) {
+                  onErrorMessage(
+                    'Google sign-in did not return a credential. Please try again.',
+                  );
+                  return;
                 }
-              } finally {
-                setAuthenticating(false);
-              }
-            }}
-            onError={() => {
-              onErrorMessage(
-                'Google sign-in was cancelled or could not be completed.',
-              );
-            }}
-            theme={darkTheme ? 'filled_black' : 'outline'}
-            shape="pill"
-            size="large"
-            text="continue_with"
-            width={String(buttonWidth)}
-          />
+                setAuthenticating(true);
+                try {
+                  await loginWithGoogle(idToken);
+                  onSuccessRedirect();
+                } catch (err) {
+                  if (err instanceof ApiClientError) {
+                    onErrorMessage(err.message);
+                  } else {
+                    onErrorMessage('Google sign-in failed. Please try again.');
+                  }
+                } finally {
+                  setAuthenticating(false);
+                }
+              }}
+              onError={() => {
+                onErrorMessage(
+                  'Google sign-in was cancelled or could not be completed.',
+                );
+              }}
+              theme={darkTheme ? 'filled_black' : 'outline'}
+              shape="pill"
+              size="large"
+              text="continue_with"
+              width={String(buttonWidth)}
+            />
+          </div>
         </div>
       </div>
     </GoogleOAuthProvider>
