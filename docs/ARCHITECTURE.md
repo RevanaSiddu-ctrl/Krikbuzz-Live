@@ -1,4 +1,38 @@
-# Krikbuzz Live — Backend Architecture & Engineering Reference (M1–M6)
+# Krikbuzz Live — Backend Architecture & Engineering Reference (M1–M7, G1 & Performance)
+
+## 0. System Architecture Diagram
+
+```mermaid
+flowchart LR
+  User["Fan / Admin Browser (Mobile & Desktop PWA)"] -->|HTTPS| Vercel["Vercel Frontend (React 18 + IndexedDB + SW)"]
+  User -->|HTTPS REST| Api["Render API (Express + WS Server)"]
+  User <-->|"WSS /ws?matchId=&since="| Api
+
+  subgraph Backend["apps/api Runtime"]
+    Api --> Cache["L1 LRU Cache + Singleflight"]
+    Api --> Sim["Demo Simulator (2.5s loop + Leader Lease)"]
+    Api --> AIWorker["Async AI Commentary & Ask Guardrails"]
+  end
+
+  Cache <-->|"L2 Cache + Pub/Sub (match:* & cache:invalidate)"| Redis["Upstash Redis (TLS)"]
+  Api <-->|"PgBouncer Runtime (DATABASE_URL)"| NeonPool["Neon PostgreSQL Pooler"]
+  Boot["start-prod.mjs (prisma db push)"] -->|"Schema DDL (DIRECT_URL)"| NeonDirect["Neon PostgreSQL Direct"]
+  AIWorker -->|Backend-only| LLM["Gemini API / Local Ollama (qwen3:4b)"]
+  Api -->|Web Push / Email| External["VAPID Push Service & Resend Email"]
+```
+
+## 0.1 Core Data Model (Prisma — SQLite Dev / PostgreSQL Prod)
+
+| Model | Purpose | Key Constraints & Indexes |
+| :--- | :--- | :--- |
+| `User` | Fan & admin accounts (`argon2id` hash or Google OAuth) | `@unique email`, `@unique googleId`, `role` (`fan` \| `admin`) |
+| `Match` | Live, upcoming, and archived matches (`id: "demo"` auto-live) | `id`, `status`, `currentCycle`, `currentInningsNumber`, `lastSeq` |
+| `Innings` | Per-cycle innings state & chase target | `@@unique([matchId, cycle, inningsNumber])`, `@@index([matchId, status])` |
+| `BallEvent` | Immutable delivery log (source of truth for scorecards) | `@@unique([matchId, seq])`, `@@index([matchId, cycle, seq])`, `@@index([inningsId, overNumber])` |
+| `Prediction` | Fan over-runs bucket predictions (`0-5`, `6-10`, `11+`) | `@@unique([matchId, cycle, inningsNumber, overNumber, userId])`, `@@index([matchId, userId])` |
+| `ChatMessage` | Per-match live fan chat messages | `@@index([matchId, createdAt])` |
+| `EmailVerificationToken` / `PasswordResetToken` | Single-use SHA-256 expiring auth tokens | `@unique tokenHash`, `@@index([userId])` |
+| `PushSubscription` / `WicketNotificationDispatch` | VAPID browser push endpoints & per-wicket deduplication | `@unique endpoint`, `@@unique([subscriptionId, ballId])` |
 
 ## 1. Authentication & Security (M1)
 - **Argon2id + HS256 JWT:** Passwords hashed via `argon2id` (`memoryCost: 65536`, `timeCost: 3`, `parallelism: 1`). JWTs enforce `HS256`, `iss`, `aud`, and `scope` (`full` vs `pre_verification`).
@@ -47,3 +81,11 @@ This codebase supports two-instance horizontal WebSocket fan-out via PostgreSQL 
 - **Multi-Instance Database Contention:** Zero-config local dev defaults to SQLite, whereas multi-instance scaling uses PostgreSQL (`schema.postgresql.prisma`) with per-match `SELECT ... FOR UPDATE` row locking in `recordDeliveryTransaction` to guarantee strictly increasing `seq` values across instances.
 - **Cross-Instance Pub/Sub & Remaining Single-Node State:** `RedisRealtimeBus` handles multi-instance WebSocket fan-out and simulator leader election. However, per-user chat rate-limit windows (`userRateWindows` in `chat.service.ts`) and commentary worker queues still live in Node.js process memory unless backed by Redis rate-limit counters / job queues.
 - **External / Local AI Throughput & Latency:** Local AI inference uses Ollama (`qwen3:4b`) via backend-only `aiClient.service.ts`; `commentary.service.ts` runs asynchronously on a sequential background worker queue so slow/offline models never block live score broadcasts, while `moderation.service.ts` enforces strict fail-closed `503` when `MODERATION_REQUIRE_AI=true`.
+
+## 10. Key Engineering Trade-offs
+
+- **Derived Scorecards (`BallEvent` replay) vs. Mutable Score Columns:** Deriving runs, wickets, legal-ball overs, run rate, and player cards directly from `BallEvent` rows guarantees zero drift across cycles/innings. The read-CPU and query-count cost is offset by Stage 1 batched Prisma queries + Stage 3 event-invalidated L1/Redis caching.
+- **Bounded Recent-Ball Window Cache (`100` balls) vs. Caching Unbounded History:** Caching only the latest `100` balls per match accelerates typical HTTP `/balls` and WebSocket reconnect catch-up to `0` DB queries without bloating Redis/RAM on `demo` (`4,500+` rows / `1.68 MB` at `since=0`). Older `since` values fall back cleanly to PostgreSQL via `@@unique([matchId, seq])`.
+- **Singleflight + Epoch Guard vs. Naive TTL Caching:** Tracking per-key `invalidationEpoch` in `cache.ts` guarantees an in-flight DB query started before a ball/commentary commit can never overwrite newly invalidated cache entries, while `inFlightLoads` prevents cache stampedes under 50–100+ VUs.
+- **Runtime `-pooler` (`DATABASE_URL`) vs. Direct DDL (`DIRECT_URL`):** Separating Neon's PgBouncer pooler for runtime queries from the direct endpoint for `prisma db push` avoids DDL/advisory-lock issues during deployments while retaining safe runtime pooling.
+- **Async Commentary + Deterministic Fallbacks vs. Synchronous AI:** Decoupling LLM calls from `recordBall` ensures live scoring stays under 3s cadence even when Gemini rate-limits (`429`) or local Ollama is offline.

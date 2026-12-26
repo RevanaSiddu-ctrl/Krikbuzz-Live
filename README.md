@@ -105,6 +105,50 @@ pnpm dev
 
 ---
 
+## Test Logins & Role Verification
+
+Krikbuzz Live enforces role-based access (`fan` vs `admin`) on the server using a unified login screen (`/login` — no public admin registration):
+
+- **Fan Account (Public Signup / Google OAuth):**
+  - Open `/signup` to register any test fan account (or click **Continue with Google** on `/login` for instant verified fan access).
+  - In local development with `RESEND_API_KEY` unset, the verification link is printed directly to the API terminal logs.
+- **Admin Account (Safe Bootstrap Mechanism):**
+  - Admins are provisioned only server-side via `ADMIN_BOOTSTRAP_EMAIL`, `ADMIN_BOOTSTRAP_PASSWORD`, and `ADMIN_BOOTSTRAP_NAME` (or `ADMIN_BOOTSTRAP_GOOGLE_EMAILS`) in `.env` / Render Environment settings.
+  - Run `pnpm seed:admin` locally (in production, [start-prod.mjs](./apps/api/scripts/start-prod.mjs) runs `seedAdmin` automatically at startup) and sign in on `/login` to access `/admin` and `POST /api/matches/:id/simulate`.
+
+---
+
+## Feature Status
+
+| Category | Feature | Status | Notes |
+| :--- | :--- | :--- | :--- |
+| **M1** | Auth & Roles (`fan` / `admin`, Google OAuth, Email Verify, Reset) | Completed & Verified | Argon2id + HS256 JWT + server RBAC |
+| **M2** | Live Feed & Derived Cricket Data Model (`demo` + archives) | Completed & Verified | Sequenced `BallEvent`, legal-ball overs, RR |
+| **M3** | Real-Time WebSocket Hub (`/ws`) + Looping Ball Simulator | Completed & Verified | `replay_complete` gapless catch-up, 2.5s simulator |
+| **M4** | Over Predictions (`0-5`, `6-10`, `11+`) & Live Leaderboard | Completed & Verified | Over lock, 10/3/0 scoring, unique per over |
+| **M5** | Fan Chat & AI Abuse Moderation | Completed & Verified | 5 msgs / 10s limit, `422` abuse block |
+| **M6** | Async Ball Commentary & Grounded Ask the Match AI | Completed & Verified | Non-blocking worker + strict DB-only guardrails |
+| **M7** | Responsive Mobile-First Match Centre & Product Polish | Completed & Verified | Dynamic `/matches`, error/empty/offline states |
+| **G1** | Multi-Instance WebSocket Scaling (`RedisRealtimeBus`) | Completed & Verified | Redis Pub/Sub + simulator leader lease |
+| **Bonus** | Wicket Push Alerts, PWA Offline Scorecard, Voice Ask AI | Completed & Verified | VAPID Web Push, IndexedDB cache, Web Speech |
+| **Perf** | Stages 1–3 DB Batching, Index Tuning, Redis/L1 Cache & WS Room | Completed & Verified | k6 verified **100 VUs** (`p95=1.12s`, `0%` errors) |
+
+---
+
+## AI Usage Log
+
+### 1. Product Runtime AI Integrations (Backend-Only)
+- **Providers & Models:** Google Gemini (`gemini-3.5-flash-lite` in production) and local Ollama (`qwen3:4b` in local development), encapsulated in [aiClient.service.ts](./apps/api/src/services/aiClient.service.ts) and never exposed directly to `apps/web`.
+- **Chat Moderation (`M5`):** Deterministic pre-screen + LLM safety classifier returning HTTP `422` on abusive content (`MODERATION_REQUIRE_AI` controls strict `503` vs deterministic offline fallback).
+- **Ball Commentary (`M6(a)`):** Sequential per-match background queue (`scheduleBallCommentary`) generating one concise line strictly from single-ball facts, validated by `isCommentaryGroundedInBall` with deterministic fallback on timeout/rate-limit.
+- **Ask the Match (`M6(b)`):** Deterministic database aggregation + prompt-injection stripping + strict refusal for non-match teams/unknown players + post-generation fact grounding (`isResponseGroundedInSnapshot`).
+
+### 2. Development & Engineering AI Usage Log
+- **Architecture & Implementation:** Used AI coding assistance (Antigravity) across M1–M7 feature scaffolding, Redis Pub/Sub horizontal scaling (`G1`), and bonus PWA/Push/Voice modules, paired with manual verification in Vitest, browser E2E, and Neon PostgreSQL.
+- **Performance Optimization & Load Testing:** Used AI-guided `AsyncLocalStorage` query instrumentation, PostgreSQL `EXPLAIN ANALYZE` index verification (`@@index([matchId, cycle, seq])` + `DIRECT_URL`), L1 + Redis singleflight caching, and Grafana k6 (`10`–`100` VU live tests) to reduce `100`-VU `p95` latency on Render Free from `6.65s` down to `1.12s` (`0%` HTTP errors).
+
+---
+
 ## Complete Backend API Reference (M1–M6)
 
 | Milestone | Method | Endpoint | Auth | Purpose |
