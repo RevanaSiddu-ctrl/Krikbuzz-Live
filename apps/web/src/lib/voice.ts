@@ -49,6 +49,77 @@ export function isSpeechRecognitionSupported(): boolean {
   return getSpeechRecognitionConstructor() !== null;
 }
 
+export function isMediaRecorderSupported(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof MediaRecorder !== 'undefined' &&
+    typeof navigator !== 'undefined' &&
+    typeof navigator.mediaDevices?.getUserMedia === 'function'
+  );
+}
+
+export function isVoiceInputAvailable(): boolean {
+  return isSpeechRecognitionSupported() || isMediaRecorderSupported();
+}
+
+export function pickRecorderMimeType(): string | undefined {
+  if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') {
+    return undefined;
+  }
+  const candidates = [
+    'audio/webm;codecs=opus',
+    'audio/webm',
+    'audio/mp4',
+    'audio/ogg;codecs=opus',
+  ];
+  return candidates.find((type) => MediaRecorder.isTypeSupported(type));
+}
+
+export async function primeMicrophoneAccess(): Promise<
+  { ok: true } | { ok: false; message: string }
+> {
+  if (typeof window !== 'undefined' && window.isSecureContext === false) {
+    return {
+      ok: false,
+      message: 'Microphone access requires HTTPS (or localhost).',
+    };
+  }
+
+  if (
+    typeof navigator === 'undefined' ||
+    typeof navigator.mediaDevices?.getUserMedia !== 'function'
+  ) {
+    return { ok: true };
+  }
+
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    for (const track of stream.getTracks()) {
+      track.stop();
+    }
+    return { ok: true };
+  } catch (err) {
+    const name = err instanceof Error ? err.name : '';
+    if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+      return {
+        ok: false,
+        message:
+          'Microphone permission was denied. Allow mic access in browser settings or type your question.',
+      };
+    }
+    if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+      return {
+        ok: false,
+        message: 'No microphone was found on this device. Please type your question instead.',
+      };
+    }
+    return {
+      ok: false,
+      message: 'Unable to access microphone. Allow browser mic access or type your question.',
+    };
+  }
+}
+
 export function isSpeechSynthesisSupported(): boolean {
   return (
     typeof window !== 'undefined' &&
@@ -67,7 +138,9 @@ export function mapSpeechErrorMessage(errorCode: string): string {
     case 'no-speech':
       return 'No speech was heard. Tap the microphone again or type your question.';
     case 'network':
-      return 'Speech recognition requires an internet connection.';
+      return 'Browser speech service could not be reached. Please type your question or try again.';
+    case 'language-not-supported':
+      return 'Selected speech language is unavailable on this browser.';
     case 'aborted':
       return 'Voice input stopped.';
     default:

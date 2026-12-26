@@ -6,6 +6,7 @@ import {
   loginSchema,
   resendVerificationSchema,
   resetPasswordSchema,
+  setPasswordSchema,
   signupSchema,
   verifyEmailSchema,
 } from '@krikbuzz/shared';
@@ -20,6 +21,7 @@ import {
   handleMe,
   handleResendVerification,
   handleResetPassword,
+  handleSetPassword,
   handleSignup,
   handleVerifyEmail,
 } from './auth.controller.js';
@@ -87,3 +89,9 @@ authRouter.post(
   handleResetPassword,
 );
 authRouter.get('/me', authenticate, handleMe);
+authRouter.post(
+  '/password',
+  authenticate,
+  validateBody(setPasswordSchema),
+  handleSetPassword,
+);

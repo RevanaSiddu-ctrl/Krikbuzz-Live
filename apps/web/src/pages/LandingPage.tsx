@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
   CheckCircle2,
+  KeyRound,
   Loader2,
   LogOut,
   Mail,
@@ -13,19 +14,30 @@ import {
   Tv,
   UserCheck,
 } from 'lucide-react';
-import type { MatchSummaryDto } from '@krikbuzz/shared';
+import { setPasswordSchema, type MatchSummaryDto } from '@krikbuzz/shared';
 import { WicketAlertsControl } from '../components/WicketAlertsControl';
 import { useAuth } from '../context/AuthContext';
 import { ApiClientError, apiClient } from '../lib/api';
 
 export function LandingPage() {
-  const { user, token, isInitializing, logout } = useAuth();
+  const { user, token, hasPassword, isInitializing, logout, markPasswordConfigured } =
+    useAuth();
   const navigate = useNavigate();
 
   const [matches, setMatches] = useState<MatchSummaryDto[]>([]);
   const [simMatchId, setSimMatchId] = useState('demo');
   const [simulating, setSimulating] = useState(false);
   const [simFeedback, setSimFeedback] = useState<{
+    kind: 'success' | 'error';
+    message: string;
+  } | null>(null);
+
+  const [showChangePassword, setShowChangePassword] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [savingPassword, setSavingPassword] = useState(false);
+  const [passwordFeedback, setPasswordFeedback] = useState<{
     kind: 'success' | 'error';
     message: string;
   } | null>(null);
@@ -61,6 +73,54 @@ export function LandingPage() {
   function handleSignOut() {
     logout();
     navigate('/login', { replace: true });
+  }
+
+  async function handleSavePassword(e: FormEvent) {
+    e.preventDefault();
+    if (!token) return;
+    setPasswordFeedback(null);
+
+    const parsed = setPasswordSchema.safeParse({
+      currentPassword: hasPassword ? currentPassword : undefined,
+      newPassword,
+      confirmPassword: confirmNewPassword,
+    });
+    if (!parsed.success) {
+      setPasswordFeedback({
+        kind: 'error',
+        message: parsed.error.issues[0]?.message ?? 'Please check your password fields.',
+      });
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setPasswordFeedback({
+        kind: 'error',
+        message: 'Passwords do not match',
+      });
+      return;
+    }
+
+    setSavingPassword(true);
+    try {
+      const res = await apiClient.setPassword(parsed.data, token);
+      markPasswordConfigured();
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmNewPassword('');
+      setShowChangePassword(false);
+      setPasswordFeedback({
+        kind: 'success',
+        message: res.message,
+      });
+    } catch (err) {
+      setPasswordFeedback({
+        kind: 'error',
+        message:
+          err instanceof ApiClientError ? err.message : 'Unable to save password.',
+      });
+    } finally {
+      setSavingPassword(false);
+    }
   }
 
   async function handleQuickSimulate() {
@@ -272,6 +332,143 @@ export function LandingPage() {
               )}
             </section>
           )}
+
+          {/* Email & Password Sign-In Setup / Update (enables Google users to also log in via email + password) */}
+          <section
+            aria-label="Email and password sign-in"
+            data-testid="account-password-section"
+            className="broadcast-card p-6"
+          >
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <div className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-wider text-[#A3E635]">
+                  <KeyRound className="h-3.5 w-3.5" />
+                  Email &amp; Password Sign-In
+                </div>
+                <h2 className="mt-1 font-display text-lg font-bold text-white">
+                  {hasPassword === false
+                    ? 'Set a password for email sign-in'
+                    : 'Password sign-in is enabled'}
+                </h2>
+                <p className="mt-1 text-xs text-zinc-400">
+                  {hasPassword === false
+                    ? `You signed in with Google (${user.email}). Set a password here so you can also sign in directly with your email and password.`
+                    : `You can sign in to ${user.email} using either Google or your email and password.`}
+                </p>
+              </div>
+
+              {hasPassword !== false && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowChangePassword((prev) => !prev);
+                    setPasswordFeedback(null);
+                  }}
+                  className="inline-flex shrink-0 items-center justify-center rounded-xl border border-[#242F25] bg-[#0D120E] px-4 py-2 text-xs font-semibold text-zinc-200 transition hover:border-[#A3E635]/50 hover:text-white"
+                >
+                  {showChangePassword ? 'Cancel' : 'Change password'}
+                </button>
+              )}
+            </div>
+
+            {passwordFeedback && (
+              <p
+                role={passwordFeedback.kind === 'error' ? 'alert' : 'status'}
+                className={`mt-4 rounded-xl border px-3.5 py-2.5 text-xs ${
+                  passwordFeedback.kind === 'success'
+                    ? 'border-[#A3E635]/35 bg-[#A3E635]/10 text-[#A3E635]'
+                    : 'border-red-500/35 bg-red-500/10 text-red-300'
+                }`}
+              >
+                {passwordFeedback.message}
+              </p>
+            )}
+
+            {(hasPassword === false || showChangePassword) && (
+              <form
+                onSubmit={(e) => void handleSavePassword(e)}
+                className="mt-4 grid gap-3 border-t border-[#1E2720] pt-4 sm:grid-cols-2"
+              >
+                {hasPassword && (
+                  <div className="sm:col-span-2">
+                    <label
+                      htmlFor="account-current-password"
+                      className="block text-xs font-medium text-zinc-400"
+                    >
+                      Current password
+                    </label>
+                    <input
+                      id="account-current-password"
+                      type="password"
+                      value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      autoComplete="current-password"
+                      placeholder="Enter your current password"
+                      disabled={savingPassword}
+                      className="mt-1 w-full rounded-xl border border-[#242F25] bg-[#0D120E] px-3.5 py-2.5 text-xs text-zinc-100 placeholder-zinc-500 focus:border-[#A3E635] focus:outline-none"
+                    />
+                  </div>
+                )}
+
+                <div>
+                  <label
+                    htmlFor="account-new-password"
+                    className="block text-xs font-medium text-zinc-400"
+                  >
+                    New password
+                  </label>
+                  <input
+                    id="account-new-password"
+                    type="password"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    autoComplete="new-password"
+                    placeholder="Minimum 8 characters"
+                    disabled={savingPassword}
+                    className="mt-1 w-full rounded-xl border border-[#242F25] bg-[#0D120E] px-3.5 py-2.5 text-xs text-zinc-100 placeholder-zinc-500 focus:border-[#A3E635] focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="account-confirm-password"
+                    className="block text-xs font-medium text-zinc-400"
+                  >
+                    Confirm password
+                  </label>
+                  <input
+                    id="account-confirm-password"
+                    type="password"
+                    value={confirmNewPassword}
+                    onChange={(e) => setConfirmNewPassword(e.target.value)}
+                    autoComplete="new-password"
+                    placeholder="Re-enter password"
+                    disabled={savingPassword}
+                    className="mt-1 w-full rounded-xl border border-[#242F25] bg-[#0D120E] px-3.5 py-2.5 text-xs text-zinc-100 placeholder-zinc-500 focus:border-[#A3E635] focus:outline-none"
+                  />
+                </div>
+
+                <div className="sm:col-span-2 flex justify-end pt-1">
+                  <button
+                    type="submit"
+                    disabled={savingPassword || !newPassword || !confirmNewPassword}
+                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#A3E635] px-4 py-2.5 text-xs font-bold text-[#0B0E0C] transition hover:bg-[#B4F04E] disabled:opacity-60"
+                  >
+                    {savingPassword ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        Saving password...
+                      </>
+                    ) : hasPassword ? (
+                      'Update Password'
+                    ) : (
+                      'Save Password for Email Sign-In'
+                    )}
+                  </button>
+                </div>
+              </form>
+            )}
+          </section>
 
           {/* M7 Wicket Push Notification Settings */}
           <WicketAlertsControl />

@@ -77,6 +77,43 @@ export function parseSafetyClassifierResponse(raw: string): ModerationDecision {
   return { allowed: isAllowed, reason };
 }
 
+const MODERATION_CACHE_MAX = 500;
+const MODERATION_CACHE_TTL_MS = 5 * 60 * 1000;
+const moderationVerdictCache = new Map<
+  string,
+  { decision: ModerationDecision; expiresAt: number }
+>();
+
+function getCachedModerationDecision(key: string): ModerationDecision | null {
+  const hit = moderationVerdictCache.get(key);
+  if (!hit) return null;
+  if (hit.expiresAt <= Date.now()) {
+    moderationVerdictCache.delete(key);
+    return null;
+  }
+  moderationVerdictCache.delete(key);
+  moderationVerdictCache.set(key, hit);
+  return hit.decision;
+}
+
+function setCachedModerationDecision(
+  key: string,
+  decision: ModerationDecision,
+): void {
+  if (moderationVerdictCache.has(key)) {
+    moderationVerdictCache.delete(key);
+  }
+  while (moderationVerdictCache.size >= MODERATION_CACHE_MAX) {
+    const oldest = moderationVerdictCache.keys().next().value;
+    if (oldest === undefined) break;
+    moderationVerdictCache.delete(oldest);
+  }
+  moderationVerdictCache.set(key, {
+    decision,
+    expiresAt: Date.now() + MODERATION_CACHE_TTL_MS,
+  });
+}
+
 const defaultAiModerator: AiModerationEvaluator = async (
   content: string,
 ): Promise<ModerationDecision> => {
@@ -84,6 +121,8 @@ const defaultAiModerator: AiModerationEvaluator = async (
   const moderationModel =
     config.OLLAMA_MODERATION_MODEL ??
     (aiClient.provider === 'ollama' ? config.OLLAMA_MODEL : undefined);
+  const strictAiRequired =
+    requireAiOverrideForTesting ?? config.MODERATION_REQUIRE_AI;
 
   const raw = await aiClient.generateText({
     model: moderationModel,
@@ -93,6 +132,9 @@ const defaultAiModerator: AiModerationEvaluator = async (
     responseMimeType: 'application/json',
     temperature: 0,
     maxOutputTokens: 120,
+    timeoutMs: strictAiRequired
+      ? config.AI_TIMEOUT_MS
+      : Math.min(config.AI_TIMEOUT_MS, 1500),
   });
 
   return parseSafetyClassifierResponse(raw);
@@ -100,11 +142,14 @@ const defaultAiModerator: AiModerationEvaluator = async (
 
 let customModeratorForTesting: AiModerationEvaluator | null = null;
 let requireAiOverrideForTesting: boolean | null = null;
+let moderationAiCooldownUntil = 0;
 
 export function setModerationEvaluatorForTesting(
   evaluator: AiModerationEvaluator | null,
 ): void {
   customModeratorForTesting = evaluator;
+  moderationVerdictCache.clear();
+  moderationAiCooldownUntil = 0;
 }
 
 export function setRequireAiModerationForTesting(requireAi: boolean | null): void {
@@ -154,6 +199,24 @@ export async function moderateChatContent(content: string): Promise<void> {
     );
   }
 
+  const cacheKey = content.replace(/[\u200B-\u200D\uFEFF]/g, '').trim().toLowerCase();
+  if (customModeratorForTesting === null) {
+    if (!strictAiRequired && Date.now() < moderationAiCooldownUntil) {
+      return;
+    }
+    const cached = getCachedModerationDecision(cacheKey);
+    if (cached) {
+      if (!cached.allowed) {
+        throw new AppError(
+          422,
+          'MODERATION_BLOCKED',
+          cached.reason ?? 'Message blocked by AI content moderation.',
+        );
+      }
+      return;
+    }
+  }
+
   const evaluator = customModeratorForTesting ?? defaultAiModerator;
   let decision: ModerationDecision;
 
@@ -173,11 +236,16 @@ export async function moderateChatContent(content: string): Promise<void> {
       );
     }
 
+    moderationAiCooldownUntil = Date.now() + 60_000;
     console.warn(
       '[krikbuzz-moderation] Local AI classifier offline; using deterministic safety fallback:',
       message,
     );
     return;
+  }
+
+  if (customModeratorForTesting === null) {
+    setCachedModerationDecision(cacheKey, decision);
   }
 
   if (!decision.allowed) {

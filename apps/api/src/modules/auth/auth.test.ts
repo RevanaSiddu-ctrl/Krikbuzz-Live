@@ -429,6 +429,71 @@ describe('M1 Authentication, Google OAuth, Email Verification, Password Reset & 
       expect(signinRes.body.user.id).toBe(signupRes.body.user.id);
     });
 
+    it('lets a Google-authenticated user set a password and thereafter sign in via email and password', async () => {
+      setGoogleVerifierForTesting(async () => ({
+        googleId: 'google-sub-hybrid-1',
+        email: 'hybrid.fan@gmail.com',
+        name: 'Hybrid Fan',
+      }));
+
+      const googleRes = await request(app).post('/api/auth/google').send({
+        idToken: 'hybrid-google-token',
+      });
+      expect(googleRes.status).toBe(200);
+      const token = googleRes.body.token as string;
+
+      const meBefore = await request(app)
+        .get('/api/auth/me')
+        .set('Authorization', `Bearer ${token}`);
+      expect(meBefore.status).toBe(200);
+      expect(meBefore.body.hasPassword).toBe(false);
+
+      // Set password while authenticated via Google
+      const setRes = await request(app)
+        .post('/api/auth/password')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          newPassword: 'HybridPassword123!',
+          confirmPassword: 'HybridPassword123!',
+        });
+      expect(setRes.status).toBe(200);
+      expect(setRes.body.hasPassword).toBe(true);
+
+      const meAfter = await request(app)
+        .get('/api/auth/me')
+        .set('Authorization', `Bearer ${token}`);
+      expect(meAfter.status).toBe(200);
+      expect(meAfter.body.hasPassword).toBe(true);
+
+      // Now user can sign in with email + password
+      const emailLogin = await request(app).post('/api/auth/login').send({
+        email: 'hybrid.fan@gmail.com',
+        password: 'HybridPassword123!',
+      });
+      expect(emailLogin.status).toBe(200);
+      expect(emailLogin.body.user.id).toBe(googleRes.body.user.id);
+
+      // Subsequent password changes require verifying currentPassword
+      const missingCurrent = await request(app)
+        .post('/api/auth/password')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          newPassword: 'AnotherPassword123!',
+          confirmPassword: 'AnotherPassword123!',
+        });
+      expect(missingCurrent.status).toBe(400);
+
+      const wrongCurrent = await request(app)
+        .post('/api/auth/password')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          currentPassword: 'WrongPassword!',
+          newPassword: 'AnotherPassword123!',
+          confirmPassword: 'AnotherPassword123!',
+        });
+      expect(wrongCurrent.status).toBe(401);
+    });
+
     it('prevents duplicate accounts and pre-hijacking when Google links an existing email', async () => {
       // Simulate an unverified email registration for victim@gmail.com
       await request(app).post('/api/auth/signup').send({

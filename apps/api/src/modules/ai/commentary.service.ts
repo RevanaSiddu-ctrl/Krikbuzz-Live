@@ -142,25 +142,42 @@ interface MatchCommentaryWorker {
 
 const MAX_QUEUED_PER_MATCH = 2;
 const RATE_LIMIT_COOLDOWN_MS = 60_000;
+const DEMO_LLM_MIN_INTERVAL_MS = 30_000;
 const matchCommentaryWorkers = new Map<string, MatchCommentaryWorker>();
 let commentaryRateLimitedUntil = 0;
+let lastDemoLlmCallAt = 0;
 
 export function setCommentaryGeneratorForTesting(
   generator: BallCommentaryGenerator | null,
 ): void {
   customCommentaryGenerator = generator;
   commentaryRateLimitedUntil = 0;
+  lastDemoLlmCallAt = 0;
 }
 
 async function generateCommentaryLine(
   ball: BallEventDto,
   useFallbackOnly = false,
 ): Promise<string> {
+  const aiClient = getAiClient();
+  const isDemoCloudThrottle =
+    customCommentaryGenerator === null &&
+    aiClient.provider === 'gemini' &&
+    ball.matchId === 'demo' &&
+    !ball.isWicket &&
+    !ball.isBoundary &&
+    Date.now() - lastDemoLlmCallAt < DEMO_LLM_MIN_INTERVAL_MS;
+
   if (
     useFallbackOnly ||
+    isDemoCloudThrottle ||
     (customCommentaryGenerator === null && Date.now() < commentaryRateLimitedUntil)
   ) {
     return buildDeterministicCommentary(ball);
+  }
+
+  if (customCommentaryGenerator === null && ball.matchId === 'demo') {
+    lastDemoLlmCallAt = Date.now();
   }
 
   const generator = customCommentaryGenerator ?? defaultAiCommentaryGenerator;

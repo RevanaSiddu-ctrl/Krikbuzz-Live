@@ -521,5 +521,32 @@ describe('M6 AI Commentary & Grounded Ask the Match Assistant', () => {
       expect(prevOver.body.answer).toContain('1 wicket');
       expect(prevOver.body.answer).not.toContain('Over 2');
     });
+
+    it('transcribes microphone audio via backend AI endpoint and rejects empty audio', async () => {
+      setAiClientForTesting({
+        provider: 'gemini',
+        isConfigured: () => true,
+        generateText: async () => '',
+        transcribeAudio: async ({ mimeType }) => {
+          expect(mimeType).toBe('audio/webm');
+          return 'Who is the top scorer?';
+        },
+      });
+
+      const okRes = await request(app)
+        .post('/api/matches/demo/transcribe')
+        .set('Content-Type', 'audio/webm')
+        .send(Buffer.from('fake-webm-audio-bytes'));
+
+      expect(okRes.status).toBe(200);
+      expect(okRes.body).toEqual({ transcript: 'Who is the top scorer?' });
+
+      const emptyRes = await request(app)
+        .post('/api/matches/demo/transcribe')
+        .set('Content-Type', 'audio/webm')
+        .send(Buffer.alloc(0));
+
+      expect(emptyRes.status).toBe(400);
+    });
   });
 });

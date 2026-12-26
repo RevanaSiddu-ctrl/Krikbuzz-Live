@@ -2,8 +2,8 @@ import type { FormEvent } from 'react';
 import type { BallEventDto, MatchDetailDto } from '@krikbuzz/shared';
 import { Loader2, Mic, MicOff, Square, Volume2, VolumeX } from 'lucide-react';
 import {
-  isSpeechRecognitionSupported,
   isSpeechSynthesisSupported,
+  isVoiceInputAvailable,
 } from '../../lib/voice';
 import {
   buildLiveCommentaryPulse,
@@ -24,6 +24,7 @@ interface AskMatchSectionProps {
   isOfflineMode: boolean;
   askThread: AskThreadEntry[];
   voiceListening: boolean;
+  voiceStatusText?: string | null;
   askError: string | null;
   askQuestion: string;
   onAskQuestionChange: (q: string) => void;
@@ -54,6 +55,7 @@ export function AskMatchSection({
   isOfflineMode,
   askThread,
   voiceListening,
+  voiceStatusText,
   askError,
   askQuestion,
   onAskQuestionChange,
@@ -193,7 +195,7 @@ export function AskMatchSection({
             className="flex items-center gap-2 rounded-lg border border-[#A3E635]/35 bg-[#A3E635]/10 px-3 py-1.5 text-[11px] text-[#A3E635]"
           >
             <Mic className="h-3.5 w-3.5 animate-pulse" />
-            Listening... speak your cricket question clearly.
+            {voiceStatusText || 'Listening... speak your cricket question clearly.'}
           </p>
         )}
 
@@ -214,7 +216,7 @@ export function AskMatchSection({
             aria-label={voiceListening ? 'Stop voice input' : 'Ask by voice'}
             aria-pressed={voiceListening}
             title={
-              isSpeechRecognitionSupported()
+              isVoiceInputAvailable()
                 ? voiceListening
                   ? 'Stop listening'
                   : 'Ask using microphone'

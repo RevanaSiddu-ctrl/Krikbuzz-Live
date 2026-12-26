@@ -5,6 +5,7 @@ import type {
   LoginInput,
   ResendVerificationInput,
   ResetPasswordInput,
+  SetPasswordInput,
   SignupInput,
   VerifyEmailInput,
 } from '@krikbuzz/shared';
@@ -17,6 +18,7 @@ import {
   requestPasswordReset,
   resendVerificationEmail,
   resetPasswordWithToken,
+  setAccountPassword,
   signupFan,
   verifyEmailWithToken,
 } from './auth.service.js';
@@ -133,8 +135,24 @@ export async function handleMe(
     if (!req.user) {
       throw new UnauthorizedError('Authentication required');
     }
-    const user = await getAuthenticatedProfile(req.user.id);
-    res.status(200).json({ user });
+    const profile = await getAuthenticatedProfile(req.user.id);
+    res.status(200).json(profile);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function handleSetPassword(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    if (!req.user) {
+      throw new UnauthorizedError('Authentication required');
+    }
+    const result = await setAccountPassword(req.user.id, req.body as SetPasswordInput);
+    res.status(200).json(result);
   } catch (err) {
     next(err);
   }

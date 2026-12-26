@@ -5,6 +5,7 @@ import type {
   MessageResponse,
   PublicUser,
   ResetPasswordInput,
+  SetPasswordInput,
   SignupInput,
 } from '@krikbuzz/shared';
 import { config } from '../../config/env.js';
@@ -31,10 +32,11 @@ import {
   deleteUserById,
   findOrLinkGoogleUser,
   findPasswordResetTokenByHash,
-  findPublicUserById,
+  findUserAuthProfileWithPasswordFlag,
   findUserForAuthByEmail,
   findVerificationTokenByHash,
   replaceVerificationToken,
+  updateUserPasswordHash,
 } from './auth.repository.js';
 
 const VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
@@ -285,10 +287,51 @@ export async function resetPasswordWithToken(
   };
 }
 
-export async function getAuthenticatedProfile(userId: string): Promise<PublicUser> {
-  const user = await findPublicUserById(userId);
-  if (!user) {
+export async function getAuthenticatedProfile(userId: string): Promise<{
+  user: PublicUser;
+  hasPassword: boolean;
+}> {
+  const profile = await findUserAuthProfileWithPasswordFlag(userId);
+  if (!profile) {
     throw new UnauthorizedError('Account not found');
   }
-  return user;
+  return {
+    user: profile.user,
+    hasPassword: profile.hasPassword,
+  };
+}
+
+export async function setAccountPassword(
+  userId: string,
+  input: SetPasswordInput,
+): Promise<MessageResponse & { hasPassword: boolean }> {
+  const profile = await findUserAuthProfileWithPasswordFlag(userId);
+  if (!profile) {
+    throw new UnauthorizedError('Account not found');
+  }
+
+  // If the account already has a password, verify the current password before changing it.
+  // Passwordless Google-authenticated users can set their initial password directly while signed in.
+  if (profile.passwordHash) {
+    if (!input.currentPassword) {
+      throw new BadRequestError(
+        'CURRENT_PASSWORD_REQUIRED',
+        'Please enter your current password to set a new one.',
+      );
+    }
+    const matches = await verifyPassword(profile.passwordHash, input.currentPassword);
+    if (!matches) {
+      throw new UnauthorizedError('Current password is incorrect');
+    }
+  }
+
+  const nextHash = await hashPassword(input.newPassword);
+  await updateUserPasswordHash(userId, nextHash);
+
+  return {
+    message: profile.passwordHash
+      ? 'Password updated successfully.'
+      : 'Password saved. You can now sign in with your email and password too.',
+    hasPassword: true,
+  };
 }

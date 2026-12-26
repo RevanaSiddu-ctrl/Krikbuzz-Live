@@ -1,4 +1,4 @@
-const STATIC_CACHE_NAME = 'krikbuzz-static-v1';
+const STATIC_CACHE_NAME = 'krikbuzz-static-v2';
 const PRECACHE_URLS = [
   '/',
   '/manifest.webmanifest',

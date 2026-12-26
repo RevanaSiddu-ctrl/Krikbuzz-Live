@@ -220,6 +220,9 @@ export function LoginPage() {
           Create a fan account
         </Link>
       </p>
+      <p className="mt-2 text-center text-[11px] text-zinc-500">
+        Joined with Google earlier? Sign in with Google, then set a password in Account to log in with email anytime.
+      </p>
     </AuthBroadcastLayout>
   );
 }

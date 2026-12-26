@@ -866,4 +866,142 @@ describe('M7 Push Notifications, M8 PWA Offline Scorecard & M9 Voice Ask the Mat
     expect(await screen.findByText('Newest message stays visible!')).toBeInTheDocument();
     expect(chatContainer.scrollTop).toBe(480);
   });
+
+  it('allows Google users without a password to set one from Account and supports MediaRecorder mic fallback', async () => {
+    let savedPasswordFlag = false;
+
+    class MockMediaRecorder {
+      static isTypeSupported = () => true;
+      public state: 'inactive' | 'recording' = 'inactive';
+      public mimeType = 'audio/webm';
+      public ondataavailable: ((e: { data: Blob }) => void) | null = null;
+      public onstop: (() => void) | null = null;
+      public onerror: (() => void) | null = null;
+      start() {
+        this.state = 'recording';
+        this.ondataavailable?.({ data: new Blob([new Uint8Array(600)], { type: 'audio/webm' }) });
+      }
+      stop() {
+        this.state = 'inactive';
+        this.onstop?.();
+      }
+    }
+
+    Object.defineProperty(window, 'SpeechRecognition', {
+      configurable: true,
+      value: undefined,
+    });
+    Object.defineProperty(window, 'webkitSpeechRecognition', {
+      configurable: true,
+      value: undefined,
+    });
+    Object.defineProperty(window, 'MediaRecorder', {
+      configurable: true,
+      value: MockMediaRecorder,
+    });
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: {
+        getUserMedia: vi.fn(async () => ({
+          getTracks: () => [{ stop: vi.fn() }],
+        })),
+      },
+    });
+
+    global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const pathUrl = String(input).replace(/^https?:\/\/[^/]+/, '').split('?')[0] ?? '';
+      if (pathUrl === '/api/health') {
+        return new Response(JSON.stringify({ status: 'ok' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (pathUrl === '/api/auth/me') {
+        return new Response(
+          JSON.stringify({
+            user: { id: 'fan-g1', email: 'google@example.com', name: 'Google Fan', role: 'fan' },
+            hasPassword: savedPasswordFlag,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (pathUrl === '/api/auth/password') {
+        savedPasswordFlag = true;
+        return new Response(
+          JSON.stringify({
+            message: 'Password saved. You can now sign in with your email and password too.',
+            hasPassword: true,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (pathUrl === '/api/matches/demo') {
+        return new Response(JSON.stringify({ match: makeMatchDetail(44, 1, '3.4') }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (pathUrl === '/api/matches/demo/balls') {
+        return new Response(JSON.stringify({ matchId: 'demo', since: 0, balls: [makeBall(1)] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (pathUrl === '/api/matches/demo/chat') {
+        return new Response(JSON.stringify({ matchId: 'demo', messages: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (pathUrl === '/api/matches/demo/leaderboard') {
+        return new Response(JSON.stringify({ matchId: 'demo', leaderboard: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (pathUrl === '/api/matches/demo/transcribe') {
+        return new Response(JSON.stringify({ transcript: 'What is the current score?' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (pathUrl === '/api/matches/demo/ask') {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { question: string };
+        return new Response(
+          JSON.stringify({ answer: `Answer for: ${body.question}` }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify({ matchId: 'demo', predictions: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    const user = userEvent.setup();
+    renderAt('/account');
+
+    expect(
+      await screen.findByText(/Set a password for email sign-in/i),
+    ).toBeInTheDocument();
+    await user.type(screen.getByLabelText('New password'), 'StrongPass123!');
+    await user.type(screen.getByLabelText('Confirm password'), 'StrongPass123!');
+    await user.click(
+      screen.getByRole('button', { name: /Save Password for Email Sign-In/i }),
+    );
+    expect(
+      await screen.findByText(/You can now sign in with your email and password too/i),
+    ).toBeInTheDocument();
+
+    cleanup();
+    renderAt('/matches/demo');
+    const micBtn = await screen.findByRole('button', { name: /Ask by voice/i });
+    await user.click(micBtn);
+    const stopVoiceBtn = await screen.findByRole('button', { name: /Stop voice input/i });
+    await user.click(stopVoiceBtn);
+
+    expect(
+      await screen.findByText(/Answer for: What is the current score\?/i),
+    ).toBeInTheDocument();
+  });
 });

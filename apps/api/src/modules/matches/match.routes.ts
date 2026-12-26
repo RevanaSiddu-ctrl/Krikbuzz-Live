@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import express, { Router } from 'express';
 import {
   askMatchSchema,
   createPredictionSchema,
@@ -7,7 +7,10 @@ import {
 } from '@krikbuzz/shared';
 import { authenticate, authorizeRole } from '../../middleware/auth.js';
 import { validateBody } from '../../middleware/validate.js';
-import { handleAskMatch } from '../ai/ai.controller.js';
+import {
+  handleAskMatch,
+  handleTranscribeMatchAudio,
+} from '../ai/ai.controller.js';
 import {
   handleGetChatMessages,
   handlePostChatMessage,
@@ -59,3 +62,8 @@ matchRouter.post(
   handlePostChatMessage,
 );
 matchRouter.post('/:id/ask', validateBody(askMatchSchema), handleAskMatch);
+matchRouter.post(
+  '/:id/transcribe',
+  express.raw({ type: 'audio/*', limit: '768kb' }),
+  handleTranscribeMatchAudio,
+);

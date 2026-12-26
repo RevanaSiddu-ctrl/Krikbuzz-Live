@@ -53,14 +53,18 @@ export async function postMatchChatMessage(params: {
   user: PublicUser;
   content: string;
 }): Promise<ChatMessageDto> {
-  if (params.matchId === DEMO_MATCH_ID) {
-    await ensureDemoMatch();
-  }
-
-  const match = await prisma.match.findUnique({
+  let match = await prisma.match.findUnique({
     where: { id: params.matchId },
     select: { id: true },
   });
+
+  if (!match && params.matchId === DEMO_MATCH_ID) {
+    await ensureDemoMatch();
+    match = await prisma.match.findUnique({
+      where: { id: params.matchId },
+      select: { id: true },
+    });
+  }
 
   if (!match) {
     throw new NotFoundError(`Match '${params.matchId}' not found`);
@@ -96,13 +100,14 @@ export async function postMatchChatMessage(params: {
     createdAt: saved.createdAt.toISOString(),
   };
 
-  await invalidateCacheKeys([cacheKeyChat(params.matchId)]);
-
-  await getRealtimeBus().publish(params.matchId, {
-    type: 'chat',
-    matchId: params.matchId,
-    message: dto,
-  });
+  await Promise.all([
+    invalidateCacheKeys([cacheKeyChat(params.matchId)]),
+    getRealtimeBus().publish(params.matchId, {
+      type: 'chat',
+      matchId: params.matchId,
+      message: dto,
+    }),
+  ]);
 
   return dto;
 }

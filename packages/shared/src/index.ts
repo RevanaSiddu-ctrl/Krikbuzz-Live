@@ -132,6 +132,29 @@ export const resetPasswordFormSchema = z
     path: ['confirmPassword'],
   });
 
+export const setPasswordSchema = z
+  .object({
+    currentPassword: z
+      .string()
+      .max(128, 'Password must be 128 characters or fewer')
+      .optional(),
+    newPassword: passwordSchema,
+    confirmPassword: z.string().optional(),
+  })
+  .strip()
+  .superRefine((data, ctx) => {
+    if (
+      data.confirmPassword !== undefined &&
+      data.confirmPassword !== data.newPassword
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Passwords do not match',
+        path: ['confirmPassword'],
+      });
+    }
+  });
+
 export type SignupInput = z.infer<typeof signupSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type GoogleAuthInput = z.infer<typeof googleAuthSchema>;
@@ -139,6 +162,7 @@ export type VerifyEmailInput = z.infer<typeof verifyEmailSchema>;
 export type ResendVerificationInput = z.infer<typeof resendVerificationSchema>;
 export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
 export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
+export type SetPasswordInput = z.infer<typeof setPasswordSchema>;
 
 export interface PublicUser {
   id: string;
@@ -472,6 +496,10 @@ export type AskMatchInput = z.infer<typeof askMatchSchema>;
 
 export interface AskMatchResponse {
   answer: string;
+}
+
+export interface TranscribeAudioResponse {
+  transcript: string;
 }
 
 // ============================================================================

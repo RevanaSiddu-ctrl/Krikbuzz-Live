@@ -17,6 +17,11 @@ export interface AiClient {
   provider: AiProviderKind | 'custom';
   isConfigured: () => boolean;
   generateText: (options: AiGenerateOptions) => Promise<string>;
+  transcribeAudio?: (params: {
+    audioBase64: string;
+    mimeType: string;
+    timeoutMs?: number;
+  }) => Promise<string>;
 }
 
 /**
@@ -118,6 +123,9 @@ export function getAiClient(): AiClient {
       provider: 'gemini',
       isConfigured: () => gemini.isConfigured(),
       generateText: (opts) => gemini.generateText(opts),
+      transcribeAudio: gemini.transcribeAudio
+        ? (params) => gemini.transcribeAudio!(params)
+        : undefined,
     };
   }
 

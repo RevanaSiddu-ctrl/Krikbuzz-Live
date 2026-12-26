@@ -8,6 +8,7 @@ const PENDING_EMAIL_STORAGE_KEY = 'krikbuzz_pending_verification_email';
 interface AuthContextValue {
   user: PublicUser | null;
   token: string | null;
+  hasPassword: boolean | null;
   isInitializing: boolean;
   googleClientId: string | null;
   emailConfigured: boolean;
@@ -15,6 +16,7 @@ interface AuthContextValue {
   sessionNotice: string | null;
   clearSessionNotice: () => void;
   setPendingVerificationEmail: (email: string | null) => void;
+  markPasswordConfigured: () => void;
   login: (input: LoginInput) => Promise<PublicUser>;
   loginWithGoogle: (idToken: string) => Promise<PublicUser>;
   signup: (input: SignupInput) => Promise<PublicUser>;
@@ -36,6 +38,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     localStorage.getItem(TOKEN_STORAGE_KEY),
   );
   const [user, setUser] = useState<PublicUser | null>(null);
+  const [hasPassword, setHasPassword] = useState<boolean | null>(null);
   const [isInitializing, setIsInitializing] = useState<boolean>(() =>
     Boolean(localStorage.getItem(TOKEN_STORAGE_KEY)),
   );
@@ -61,9 +64,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     localStorage.removeItem(TOKEN_STORAGE_KEY);
     setToken(null);
     setUser(null);
+    setHasPassword(null);
     if (notice) {
       setSessionNotice(notice);
     }
+  }, []);
+
+  const markPasswordConfigured = useCallback(() => {
+    setHasPassword(true);
   }, []);
 
   const clearSessionNotice = useCallback(() => {
@@ -90,6 +98,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const res = await apiClient.getMe(activeToken);
       setToken(activeToken);
       setUser(res.user);
+      if (typeof res.hasPassword === 'boolean') {
+        setHasPassword(res.hasPassword);
+      }
       return res.user;
     } catch (err) {
       if (
@@ -132,6 +143,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (!active) return;
         setToken(storedToken);
         setUser(res.user);
+        if (typeof res.hasPassword === 'boolean') {
+          setHasPassword(res.hasPassword);
+        }
       })
       .catch(() => {
         if (!active) return;
@@ -152,6 +166,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       localStorage.setItem(TOKEN_STORAGE_KEY, res.token);
       setToken(res.token);
       setUser(res.user);
+      setHasPassword(true);
       setSessionNotice(null);
       setPendingVerificationEmail(null);
       return res.user;
@@ -165,8 +180,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       localStorage.setItem(TOKEN_STORAGE_KEY, res.token);
       setToken(res.token);
       setUser(res.user);
+      setHasPassword(null);
       setSessionNotice(null);
       setPendingVerificationEmail(null);
+      void apiClient
+        .getMe(res.token)
+        .then((me) => {
+          if (typeof me.hasPassword === 'boolean') {
+            setHasPassword(me.hasPassword);
+          }
+        })
+        .catch(() => undefined);
       return res.user;
     },
     [setPendingVerificationEmail],
@@ -194,6 +218,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       localStorage.setItem(TOKEN_STORAGE_KEY, res.token);
       setToken(res.token);
       setUser(res.user);
+      setHasPassword(true);
       setSessionNotice(null);
       setPendingVerificationEmail(null);
       return { message: res.message, user: res.user };
@@ -211,6 +236,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       value={{
         user,
         token,
+        hasPassword,
         isInitializing,
         googleClientId,
         emailConfigured,
@@ -218,6 +244,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         sessionNotice,
         clearSessionNotice,
         setPendingVerificationEmail,
+        markPasswordConfigured,
         login,
         loginWithGoogle,
         signup,

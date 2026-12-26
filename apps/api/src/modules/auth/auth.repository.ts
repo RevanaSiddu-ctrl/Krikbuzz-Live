@@ -44,6 +44,40 @@ export async function findPublicUserById(id: string): Promise<PublicUser | null>
   return user ? toPublicUser(user) : null;
 }
 
+export async function findUserAuthProfileWithPasswordFlag(id: string): Promise<{
+  user: PublicUser;
+  hasPassword: boolean;
+  passwordHash: string | null;
+} | null> {
+  const user = await prisma.user.findUnique({
+    where: { id },
+    select: {
+      ...PUBLIC_USER_SELECT,
+      passwordHash: true,
+    },
+  });
+
+  if (!user) {
+    return null;
+  }
+
+  return {
+    user: toPublicUser(user),
+    hasPassword: Boolean(user.passwordHash),
+    passwordHash: user.passwordHash,
+  };
+}
+
+export async function updateUserPasswordHash(
+  userId: string,
+  passwordHash: string,
+): Promise<void> {
+  await prisma.user.update({
+    where: { id: userId },
+    data: { passwordHash },
+  });
+}
+
 export async function findUserByIdWithAuthState(
   id: string,
 ): Promise<UserAuthState | null> {

@@ -21,7 +21,9 @@ import type {
   RecordBallInput,
   ResendVerificationInput,
   ResetPasswordInput,
+  SetPasswordInput,
   SignupInput,
+  TranscribeAudioResponse,
 } from '@krikbuzz/shared';
 
 export interface AdminStatusResponse {
@@ -169,8 +171,26 @@ export const apiClient = {
     });
   },
 
-  getMe(token: string): Promise<{ user: PublicUser }> {
-    return requestJson<{ user: PublicUser }>('/api/auth/me', { method: 'GET' }, token);
+  getMe(token: string): Promise<{ user: PublicUser; hasPassword?: boolean }> {
+    return requestJson<{ user: PublicUser; hasPassword?: boolean }>(
+      '/api/auth/me',
+      { method: 'GET' },
+      token,
+    );
+  },
+
+  setPassword(
+    input: SetPasswordInput,
+    token: string,
+  ): Promise<MessageResponse & { hasPassword: boolean }> {
+    return requestJson<MessageResponse & { hasPassword: boolean }>(
+      '/api/auth/password',
+      {
+        method: 'POST',
+        body: JSON.stringify(input),
+      },
+      token,
+    );
   },
 
   getAdminStatus(token: string): Promise<AdminStatusResponse> {
@@ -314,6 +334,23 @@ export const apiClient = {
       {
         method: 'POST',
         body: JSON.stringify({ question }),
+      },
+    );
+  },
+
+  async transcribeMatchAudio(
+    matchId: string,
+    audioBlob: Blob,
+  ): Promise<TranscribeAudioResponse> {
+    const contentType = audioBlob.type || 'audio/webm';
+    return requestJson<TranscribeAudioResponse>(
+      `/api/matches/${encodeURIComponent(matchId)}/transcribe`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': contentType,
+        },
+        body: audioBlob,
       },
     );
   },
